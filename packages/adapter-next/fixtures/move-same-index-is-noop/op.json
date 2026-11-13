@@ -1,0 +1,17 @@
+{
+  "kind": "move",
+  "target": {
+    "jsxPath": [
+      0,
+      0,
+      1
+    ]
+  },
+  "parent": {
+    "jsxPath": [
+      0,
+      0
+    ]
+  },
+  "index": 1
+}

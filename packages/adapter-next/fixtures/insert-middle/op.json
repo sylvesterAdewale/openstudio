@@ -1,0 +1,17 @@
+{
+  "kind": "insert",
+  "parent": {
+    "jsxPath": [
+      0,
+      0
+    ]
+  },
+  "index": 1,
+  "node": {
+    "tag": "p",
+    "classes": [
+      "text-sm"
+    ],
+    "text": "New"
+  }
+}

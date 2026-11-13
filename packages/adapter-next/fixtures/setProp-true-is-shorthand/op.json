@@ -1,0 +1,12 @@
+{
+  "kind": "setProp",
+  "target": {
+    "jsxPath": [
+      0,
+      0,
+      2
+    ]
+  },
+  "name": "disabled",
+  "value": true
+}

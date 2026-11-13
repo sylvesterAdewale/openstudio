@@ -1,0 +1,347 @@
+import {
+  BUILT_IN_PRESETS,
+  NAMED_EASINGS,
+  TRIGGERS,
+  type Animation,
+  type CubicBezier,
+  type Easing,
+  type Keyframe,
+  type Transition,
+  type Trigger,
+} from '@openstudio/core';
+import { Plus, X } from 'lucide-react';
+import { useState } from 'react';
+import { availableTriggers, useStudio } from '../store.js';
+import { cx, IconButton, NumberField, Row, Section, Segmented } from '../ui.js';
+
+const TRIGGER_LABEL: Record<Trigger, string> = {
+  appear: 'Appear',
+  inView: 'In view',
+  hover: 'Hover',
+  press: 'Press',
+  loop: 'Loop',
+  scroll: 'Scroll',
+};
+
+const EMPTY: Animation[] = [];
+
+export function EffectsSection({ nodeId }: { nodeId: string }) {
+  const effects = useStudio((s) => s.effects[nodeId] ?? EMPTY);
+  const addEffect = useStudio((s) => s.addEffect);
+  const [picking, setPicking] = useState(false);
+  const [openIndex, setOpenIndex] = useState<number | null>(effects.length > 0 ? 0 : null);
+  const addable = availableTriggers(effects, TRIGGERS);
+
+  return (
+    <Section
+      title="Effects"
+      action={
+        addable.length > 0 && (
+          <IconButton label="Add effect" active={picking} onClick={() => setPicking(!picking)}>
+            <Plus size={14} />
+          </IconButton>
+        )
+      }
+    >
+      {picking && (
+        <div className="grid grid-cols-3 gap-1">
+          {addable.map((trigger) => (
+            <button
+              key={trigger}
+              type="button"
+              onClick={() => {
+                addEffect(nodeId, trigger);
+                setOpenIndex(effects.length);
+                setPicking(false);
+              }}
+              className="h-7 rounded-control bg-control font-medium text-fg-2 hover:bg-control-hover hover:text-fg"
+            >
+              {TRIGGER_LABEL[trigger]}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {effects.length === 0 && !picking && (
+        <button
+          type="button"
+          onClick={() => setPicking(true)}
+          className="h-7 rounded-control bg-control text-left font-medium text-fg-3 hover:bg-control-hover hover:text-fg-2"
+        >
+          <span className="px-2">Add…</span>
+        </button>
+      )}
+
+      {effects.map((effect, i) => (
+        <EffectCard
+          key={`${effect.trigger}-${i}`}
+          nodeId={nodeId}
+          index={i}
+          effect={effect}
+          open={openIndex === i}
+          onToggle={() => setOpenIndex(openIndex === i ? null : i)}
+        />
+      ))}
+    </Section>
+  );
+}
+
+function EffectCard({
+  nodeId,
+  index,
+  effect,
+  open,
+  onToggle,
+}: {
+  nodeId: string;
+  index: number;
+  effect: Animation;
+  open: boolean;
+  onToggle(): void;
+}) {
+  const removeEffect = useStudio((s) => s.removeEffect);
+  const applyPreset = useStudio((s) => s.applyPreset);
+  const setTransition = useStudio((s) => s.setTransition);
+  const { transition } = effect;
+  const set = (next: Transition) => setTransition(nodeId, index, next);
+  // Presets describe entrances and loops; gestures are tuned by hand.
+  const presets = BUILT_IN_PRESETS.filter((p) =>
+    effect.trigger === 'loop'
+      ? p.animation.trigger === 'loop'
+      : effect.trigger === 'appear' || effect.trigger === 'inView'
+        ? p.animation.trigger !== 'loop'
+        : false,
+  );
+
+  return (
+    <div className={cx('rounded-control', open ? 'bg-control/60 ring-1 ring-line' : 'bg-control')}>
+      <div className="flex h-7 items-center pl-2">
+        <button
+          type="button"
+          onClick={onToggle}
+          className="flex min-w-0 flex-1 items-center gap-2 text-left"
+        >
+          <span className="font-medium">{TRIGGER_LABEL[effect.trigger]}</span>
+          <span className="truncate text-fg-3">{summary(effect)}</span>
+        </button>
+        <IconButton
+          label={`Remove ${TRIGGER_LABEL[effect.trigger]} effect`}
+          onClick={() => removeEffect(nodeId, index)}
+        >
+          <X size={12} />
+        </IconButton>
+      </div>
+
+      {open && (
+        <div className="flex flex-col gap-2 p-2 pt-1">
+          {presets.length > 0 && (
+            <div className="flex flex-wrap gap-1">
+              {presets.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => applyPreset(nodeId, index, p.id)}
+                  className={cx(
+                    'h-6 rounded-full px-2 font-medium',
+                    sameStates(p.animation, effect)
+                      ? 'bg-accent text-white'
+                      : 'bg-control text-fg-2 hover:bg-control-hover hover:text-fg',
+                  )}
+                >
+                  {p.name}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <Row label="From">
+            <StateChips state={effect.from} />
+          </Row>
+          <Row label="To">
+            <StateChips state={effect.to} />
+          </Row>
+
+          {effect.trigger !== 'scroll' && (
+            <>
+              <Row label="Type">
+                <Segmented
+                  label="Transition type"
+                  value={transition.type}
+                  onChange={(type) =>
+                    set(
+                      type === 'spring'
+                        ? { type, duration: transition.duration || 0.6, bounce: 0.2 }
+                        : { type, duration: transition.duration, ease: 'easeOut' },
+                    )
+                  }
+                  options={[
+                    { value: 'spring', label: 'Spring' },
+                    { value: 'tween', label: 'Ease' },
+                  ]}
+                />
+              </Row>
+              <Row label="Time">
+                <NumberField
+                  label="Duration in seconds"
+                  value={transition.duration}
+                  min={0.05}
+                  max={10}
+                  suffix="s"
+                  onChange={(duration) => set({ ...transition, duration })}
+                />
+                <NumberField
+                  label="Delay in seconds"
+                  value={transition.delay ?? 0}
+                  min={0}
+                  max={10}
+                  suffix="s"
+                  onChange={(delay) => set({ ...transition, delay })}
+                />
+              </Row>
+              {transition.type === 'spring' ? (
+                <Row label="Bounce">
+                  <input
+                    type="range"
+                    aria-label="Bounce"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={transition.bounce}
+                    onChange={(e) => set({ ...transition, bounce: e.target.valueAsNumber })}
+                    className="h-7 min-w-0 flex-1 accent-(--color-accent)"
+                  />
+                  <span className="w-8 self-center text-right tabular-nums text-fg-2">
+                    {transition.bounce.toFixed(2)}
+                  </span>
+                </Row>
+              ) : (
+                <EaseEditor
+                  ease={transition.ease}
+                  onChange={(ease) => set({ ...transition, ease })}
+                />
+              )}
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function summary(effect: Animation): string {
+  const t = effect.transition;
+  return t.type === 'spring' ? `Spring · ${t.duration}s` : `Ease · ${t.duration}s`;
+}
+
+function sameStates(a: Animation, b: Animation): boolean {
+  return JSON.stringify([a.from, a.to]) === JSON.stringify([b.from, b.to]);
+}
+
+function StateChips({ state }: { state: Keyframe | undefined }) {
+  const entries = Object.entries(state ?? {});
+  if (entries.length === 0)
+    return <span className="flex h-7 items-center text-fg-3">Current style</span>;
+  return (
+    <div className="flex min-h-7 flex-wrap items-center gap-1">
+      {entries.map(([key, value]) => (
+        <span key={key} className="rounded-[6px] bg-control px-1.5 py-0.5 tabular-nums text-fg-2">
+          {key} <span className="text-fg">{String(value)}</span>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** Bezier equivalents of the named easings. `anticipate` is not a single cubic curve. */
+const NAMED_BEZIER: Partial<Record<Exclude<Easing, CubicBezier>, CubicBezier>> = {
+  linear: [0, 0, 1, 1],
+  easeIn: [0.42, 0, 1, 1],
+  easeOut: [0, 0, 0.58, 1],
+  easeInOut: [0.42, 0, 0.58, 1],
+  backOut: [0.34, 1.56, 0.64, 1],
+};
+
+function EaseEditor({ ease, onChange }: { ease: Easing; onChange(ease: Easing): void }) {
+  const curve = typeof ease === 'string' ? NAMED_BEZIER[ease] : ease;
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap gap-1">
+        {NAMED_EASINGS.map((name) => (
+          <button
+            key={name}
+            type="button"
+            onClick={() => onChange(name)}
+            className={cx(
+              'h-6 rounded-full px-2 font-medium',
+              ease === name
+                ? 'bg-accent text-white'
+                : 'bg-control text-fg-2 hover:bg-control-hover hover:text-fg',
+            )}
+          >
+            {name}
+          </button>
+        ))}
+      </div>
+      {curve ? (
+        <>
+          <CurveGraph curve={curve} />
+          <div className="flex gap-1">
+            {curve.map((v, i) => (
+              <NumberField
+                key={i}
+                label={['x1', 'y1', 'x2', 'y2'][i]!}
+                value={v}
+                step={0.01}
+                // x stays inside 0..1; y may overshoot.
+                min={i % 2 === 0 ? 0 : -1}
+                max={i % 2 === 0 ? 1 : 2}
+                onChange={(next) => {
+                  const edited = [...curve] as CubicBezier;
+                  edited[i] = next;
+                  onChange(edited);
+                }}
+              />
+            ))}
+          </div>
+        </>
+      ) : (
+        <p className="text-fg-3">
+          No curve to show: {String(ease)} is a built-in Motion easing, not a cubic bezier.
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Static plot of the curve and its handles. Draggable handles arrive in Phase 2. */
+function CurveGraph({ curve: [x1, y1, x2, y2] }: { curve: CubicBezier }) {
+  // Plot area: x 0..1 maps to 0..W; y -0.5..1.5 maps to H..0 so overshoot stays visible.
+  const W = 216;
+  const H = 120;
+  const px = (x: number) => x * W;
+  const py = (y: number) => H - ((y + 0.5) / 2) * H;
+
+  return (
+    <svg
+      viewBox={`0 0 ${W} ${H}`}
+      className="w-full rounded-control bg-panel"
+      role="img"
+      aria-label="Easing curve"
+    >
+      <line x1={0} y1={py(0)} x2={W} y2={py(0)} stroke="var(--color-line)" />
+      <line x1={0} y1={py(1)} x2={W} y2={py(1)} stroke="var(--color-line)" />
+      <line x1={px(0)} y1={py(0)} x2={px(x1)} y2={py(y1)} stroke="var(--color-fg-3)" />
+      <line x1={px(1)} y1={py(1)} x2={px(x2)} y2={py(y2)} stroke="var(--color-fg-3)" />
+      <path
+        d={`M ${px(0)} ${py(0)} C ${px(x1)} ${py(y1)}, ${px(x2)} ${py(y2)}, ${px(1)} ${py(1)}`}
+        fill="none"
+        stroke="var(--color-accent)"
+        strokeWidth={2}
+        strokeLinecap="round"
+      />
+      <circle cx={px(x1)} cy={py(y1)} r={4} fill="var(--color-fg)" />
+      <circle cx={px(x2)} cy={py(y2)} r={4} fill="var(--color-fg)" />
+    </svg>
+  );
+}

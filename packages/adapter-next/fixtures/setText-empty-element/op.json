@@ -1,0 +1,10 @@
+{
+  "kind": "setText",
+  "target": {
+    "jsxPath": [
+      0,
+      0
+    ]
+  },
+  "text": "Hi"
+}

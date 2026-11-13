@@ -1,0 +1,15 @@
+{
+  "kind": "setClasses",
+  "target": {
+    "jsxPath": [
+      0,
+      0
+    ]
+  },
+  "add": [
+    "gap-6"
+  ],
+  "remove": [
+    "gap-4"
+  ]
+}

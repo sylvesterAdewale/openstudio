@@ -1,0 +1,17 @@
+{
+  "kind": "insert",
+  "parent": {
+    "jsxPath": [
+      0,
+      0
+    ]
+  },
+  "index": 1,
+  "node": {
+    "tag": "Card",
+    "import": {
+      "from": "@/components/card",
+      "name": "Card"
+    }
+  }
+}

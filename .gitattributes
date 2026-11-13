@@ -1,0 +1,5 @@
+* text=auto eol=lf
+# Golden fixtures are compared byte for byte; never let git rewrite them.
+**/fixtures/** -text
+# The corpus is third-party code kept byte for byte.
+**/corpus/** -text

@@ -1,0 +1,15 @@
+{
+  "kind": "setProp",
+  "target": {
+    "jsxPath": [
+      0,
+      0,
+      0
+    ]
+  },
+  "name": "style",
+  "value": {
+    "opacity": 0.5,
+    "z-index": 2
+  }
+}

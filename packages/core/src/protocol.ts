@@ -1,0 +1,44 @@
+import { z } from 'zod';
+import { NodeRefSchema } from './node.js';
+import { EditOpSchema, type RejectionReason } from './ops.js';
+
+/** Messages on the studio-UI <-> engine WebSocket (`/__openstudio/ws`). */
+
+export const ClientMessageSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('op'),
+    /** Chosen by the UI; echoed back so replies can be matched to requests. */
+    id: z.string().min(1),
+    op: EditOpSchema,
+  }),
+  z.object({ type: z.literal('undo'), id: z.string().min(1) }),
+  z.object({ type: z.literal('redo'), id: z.string().min(1) }),
+]);
+export type ClientMessage = z.infer<typeof ClientMessageSchema>;
+
+const RemapSchema = z.object({ from: NodeRefSchema, to: NodeRefSchema });
+
+export const ServerMessageSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('applied'),
+    id: z.string(),
+    fileId: z.string(),
+    /** Hash of the file after the write. */
+    contentHash: z.string(),
+    /** Old-to-new refs for the nodes the op touched, so the UI can re-select. */
+    remapped: z.array(RemapSchema),
+  }),
+  z.object({
+    type: z.literal('rejected'),
+    id: z.string(),
+    reason: z.custom<RejectionReason>((v) => typeof v === 'string'),
+    message: z.string(),
+  }),
+  z.object({
+    /** A file changed outside the studio (or by an undo); cached refs are stale. */
+    type: z.literal('fileChanged'),
+    fileId: z.string(),
+    contentHash: z.string(),
+  }),
+]);
+export type ServerMessage = z.infer<typeof ServerMessageSchema>;

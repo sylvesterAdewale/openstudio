@@ -1,0 +1,14 @@
+{
+  "kind": "setClasses",
+  "target": {
+    "jsxPath": [
+      0,
+      0,
+      1
+    ]
+  },
+  "add": [
+    "text-zinc-500"
+  ],
+  "remove": []
+}

@@ -1,0 +1,30 @@
+{
+  "kind": "insert",
+  "parent": {
+    "jsxPath": [
+      0,
+      0
+    ]
+  },
+  "index": 3,
+  "node": {
+    "tag": "div",
+    "classes": [
+      "flex",
+      "gap-2"
+    ],
+    "children": [
+      {
+        "tag": "span",
+        "text": "A"
+      },
+      {
+        "tag": "img",
+        "props": {
+          "src": "/a.png",
+          "alt": ""
+        }
+      }
+    ]
+  }
+}

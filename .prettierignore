@@ -1,0 +1,9 @@
+node_modules
+dist
+.turbo
+pnpm-lock.yaml
+docs
+**/fixtures/**
+.next
+next-env.d.ts
+corpus

@@ -1,0 +1,14 @@
+{
+  "kind": "insert",
+  "parent": {
+    "jsxPath": [
+      0,
+      0
+    ]
+  },
+  "index": 0,
+  "node": {
+    "tag": "h2",
+    "text": "Title"
+  }
+}

@@ -1,0 +1,48 @@
+# --- Private: specs, plans and AI-assistant files. Never commit these. ---
+/docs/
+AGENTS.md
+CLAUDE.md
+CLAUDE.local.md
+GEMINI.md
+.claude/
+.cursor/
+.cursorrules
+.cursorignore
+.windsurf/
+.windsurfrules
+.aider*
+.continue/
+.codex/
+.gemini/
+.roo/
+.clinerules
+.github/copilot-instructions.md
+.mcp.json
+llms.txt
+
+# --- Dependencies and build output ---
+node_modules/
+dist/
+.turbo/
+.next/
+next-env.d.ts
+coverage/
+*.tsbuildinfo
+
+# --- OpenStudio runtime state (op log, session state) ---
+.openstudio/
+
+# --- Env and local ---
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# --- Test output ---
+test-results/
+playwright-report/

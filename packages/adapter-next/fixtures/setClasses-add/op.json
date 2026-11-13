@@ -1,0 +1,14 @@
+{
+  "kind": "setClasses",
+  "target": {
+    "jsxPath": [
+      0,
+      0,
+      0
+    ]
+  },
+  "add": [
+    "tracking-tight"
+  ],
+  "remove": []
+}

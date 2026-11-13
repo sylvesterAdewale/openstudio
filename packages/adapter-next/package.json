@@ -1,0 +1,40 @@
+{
+  "name": "@openstudio/next",
+  "version": "0.0.0",
+  "description": "OpenStudio adapter for Next.js: TSX parsing, edit ops and the dev-only instrumentation loader.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./loader": {
+      "types": "./dist/loader.d.ts",
+      "default": "./dist/loader.js"
+    },
+    "./dom": {
+      "types": "./dist/resolve-dom.d.ts",
+      "default": "./dist/resolve-dom.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@babel/parser": "^8.1.2",
+    "@openstudio/core": "workspace:*",
+    "magic-string": "^1.4.5",
+    "xxhash-wasm": "^1.1.0"
+  },
+  "devDependencies": {
+    "@babel/types": "^8.1.2",
+    "@types/node": "^26.6.6",
+    "fast-check": "^4.10.2"
+  }
+}
