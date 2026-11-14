@@ -3,6 +3,7 @@ import {
   canCombineTriggers,
   type Animation,
   type EditOp,
+  type NewNode,
   type NodeRef,
   type Route,
   type Transition,
@@ -24,7 +25,9 @@ export type Selection = { id: string; file: string; jsxPath: number[] };
 export type NodeOp =
   | { kind: 'setText'; text: string }
   | { kind: 'setClasses'; add: string[]; remove: string[]; breakpoint?: 'md' | 'lg' }
-  | { kind: 'remove' };
+  | { kind: 'remove' }
+  /** Adds a new element as the last child of the selection. */
+  | { kind: 'insert'; node: NewNode };
 
 type StudioState = {
   status: Status;
@@ -52,6 +55,8 @@ type StudioState = {
   setBreakpoint(bp: Breakpoint): void;
   setView(view: View): void;
   run(op: NodeOp): Promise<void>;
+  /** Moves a node to `index` among the other children of `parentId`. */
+  move(targetId: string, parentId: string, index: number): Promise<void>;
   undo(): Promise<void>;
   redo(): Promise<void>;
   addEffect(key: string, trigger: Trigger): void;
@@ -288,7 +293,31 @@ export const useStudio = create<StudioState>((set, get) => {
         jsxPath: selection.jsxPath,
         contentHash: found.file.contentHash,
       };
-      const op: EditOp = { ...nodeOp, target };
+      const op: EditOp =
+        nodeOp.kind === 'insert'
+          ? { kind: 'insert', parent: target, index: found.node.slots, node: nodeOp.node }
+          : { ...nodeOp, target };
+      await settle(await connection.send({ type: 'op', op }), target);
+    },
+
+    move: async (targetId, parentId, index) => {
+      const { files } = get();
+      const moving = locate(files, targetId);
+      const into = locate(files, parentId);
+      if (!moving || !into || !connection) return;
+      if (moving.file.fileId !== into.file.fileId) {
+        return notify('Moving between files is not supported yet');
+      }
+      const refOf = (found: Located): NodeRef => ({
+        fileId: found.file.fileId,
+        start: Number(found.node.id.split(':')[1]),
+        jsxPath: found.node.jsxPath,
+        contentHash: found.file.contentHash,
+      });
+      const target = refOf(moving);
+      // Select what is being moved, so the selection follows it to its new place.
+      set({ selection: { id: targetId, file: moving.file.file, jsxPath: moving.node.jsxPath } });
+      const op: EditOp = { kind: 'move', target, parent: refOf(into), index };
       await settle(await connection.send({ type: 'op', op }), target);
     },
 

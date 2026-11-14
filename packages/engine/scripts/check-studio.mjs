@@ -115,6 +115,65 @@ try {
     readFileSync(pageFile, 'utf8') === original,
   );
 
+  console.log('Insert and drag in Layers');
+  const undoFromCanvas = async () => {
+    await page.locator('[data-canvas]').click({ position: { x: 5, y: 5 } });
+    await page.keyboard.press('Control+z');
+  };
+  const row = (name) =>
+    page.locator('[draggable="true"]', { hasText: new RegExp('^' + name + '$') });
+  await row('section').click();
+  await page
+    .getByRole('group', { name: 'Insert' })
+    .getByRole('button', { name: 'Heading' })
+    .click();
+  await desktop.locator('section.grid > h2').waitFor({ timeout: 15000 });
+  check(
+    'Insert adds a formatted element at the end of the selection, and nothing else',
+    readFileSync(pageFile, 'utf8') ===
+      original.replace(
+        '      </section>',
+        '        <h2 className="text-2xl font-semibold">Heading</h2>\n      </section>',
+      ),
+  );
+  await undoFromCanvas();
+  await desktop.locator('section.grid > h2').waitFor({ state: 'detached', timeout: 15000 });
+  check('undo removes it again', readFileSync(pageFile, 'utf8') === original);
+
+  await row('Counter').dragTo(row('section'), { targetPosition: { x: 60, y: 3 } });
+  await page.getByRole('heading', { name: 'Counter' }).waitFor({ timeout: 15000 });
+  const counterLine = '      <Counter />\n';
+  const movedUp = original
+    .replace(counterLine, '')
+    .replace('      <section', counterLine + '      <section');
+  check(
+    'dragging a row above another moves the element in source',
+    readFileSync(pageFile, 'utf8') === movedUp,
+  );
+  check(
+    'the selection follows the moved element',
+    (await page.getByRole('heading', { name: 'Counter' }).count()) === 1,
+  );
+  await page.waitForFunction(
+    () => {
+      const frame = document.querySelector('iframe[title="Desktop preview"]');
+      const main = frame?.contentDocument?.querySelector('main');
+      return main?.children[1]?.tagName === 'BUTTON';
+    },
+    null,
+    { timeout: 15000 },
+  );
+  check('the page shows the new order', true);
+  await undoFromCanvas();
+  await page.waitForTimeout(600);
+  check('undo puts it back byte for byte', readFileSync(pageFile, 'utf8') === original);
+
+  const rootRow = page.getByRole('treeitem').getByRole('button', { name: 'main', exact: true });
+  check(
+    'a component root cannot be dragged',
+    (await row('main').count()) === 0 && (await rootRow.count()) === 1,
+  );
+
   console.log('Select on the canvas');
   await desktop.locator('h1').first().click();
   await page.getByText('components/Hero.tsx').first().waitFor();

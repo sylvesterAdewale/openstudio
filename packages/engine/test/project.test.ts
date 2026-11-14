@@ -168,6 +168,54 @@ describe('Project', () => {
     expect(await project.onDiskChange('app/globals.css')).toBeNull();
   });
 
+  it('formats inserted JSX with the project Prettier config', async () => {
+    await writeFile(path.join(root, '.prettierrc'), JSON.stringify({ printWidth: 40 }));
+    const reply = await project.applyOp('1', {
+      kind: 'insert',
+      parent: await refTo('app/page.tsx', 'main'),
+      index: 2,
+      node: {
+        tag: 'a',
+        classes: ['text-sm', 'text-zinc-500', 'underline'],
+        props: { href: '/pricing' },
+        text: 'See pricing',
+      },
+    });
+    expect(reply.type).toBe('applied');
+    expect(await disk('app/page.tsx')).toBe(
+      PAGE.replace(
+        '      <p>Body</p>\n',
+        [
+          '      <p>Body</p>',
+          '      <a',
+          '        className="text-sm text-zinc-500 underline"',
+          '        href="/pricing"',
+          '      >',
+          '        See pricing',
+          '      </a>',
+          '',
+        ].join('\n'),
+      ),
+    );
+    expect((await project.undo('2')).type).toBe('applied');
+    expect(await disk('app/page.tsx')).toBe(PAGE);
+  });
+
+  it('reports where a moved node ended up', async () => {
+    const reply = await project.applyOp('1', {
+      kind: 'move',
+      target: await refTo('app/page.tsx', 'p'),
+      parent: await refTo('app/page.tsx', 'main'),
+      index: 0,
+    });
+    const code = await disk('app/page.tsx');
+    expect(code.indexOf('<p>')).toBeLessThan(code.indexOf('<h1'));
+    if (reply.type !== 'applied') throw new Error(reply.message);
+    const moved = reply.remapped.find((r) => r.from.jsxPath.join('.') === '0.0.1');
+    expect(moved?.to.start).toBe(code.indexOf('<p>'));
+    expect(moved?.to.jsxPath).toEqual([0, 0, 0]);
+  });
+
   it('rejects ops on locked nodes and unknown files without writing', async () => {
     const main = await refTo('app/page.tsx', 'main');
     expect(await project.applyOp('1', { kind: 'remove', target: main })).toMatchObject({

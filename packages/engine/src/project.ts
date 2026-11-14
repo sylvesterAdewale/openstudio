@@ -5,6 +5,7 @@ import {
   mapOffset,
   reject,
   type EditOp,
+  type NewNode,
   type Editability,
   type NodeRef,
   type Rejection,
@@ -21,6 +22,7 @@ import {
   findByStart,
   hashContent,
   parseSource,
+  printNewNode,
   type InstanceIndex,
   type NextNode,
   type NextSourceTree,
@@ -38,6 +40,8 @@ export type OutlineNode = {
   editability: Editability;
   /** Classes written as literals in source, in order. `null` when none can be edited. */
   classes: string[] | null;
+  /** How many meaningful children it has in source (elements, text, expressions). */
+  slots: number;
   children: OutlineNode[];
 };
 export type OutlineFile = {
@@ -137,7 +141,9 @@ export class Project {
     if (!file) return this.rejected(id, reject('stale-target', 'Unknown file, select again'));
 
     const tree = await this.fresh(file);
-    const splices = applyOp(tree, op);
+    const snippet =
+      op.kind === 'insert' ? await formatSnippet(this.root, file, op.node) : undefined;
+    const splices = applyOp(tree, op, { snippet });
     if (isRejection(splices)) return this.rejected(id, splices);
 
     // A stale ref's offset belongs to an older version of the file. Find where its node is
@@ -148,6 +154,28 @@ export class Project {
       return node ? [{ ref, start: node.range.start }] : [];
     });
     const reply = await this.write(id, file, tree.contentHash, splices, located);
+    if (reply.type === 'applied' && op.kind === 'move') {
+      // The moved node's old offset maps to nothing useful. It is now the child at
+      // `index` of the (re-mapped) parent, so report that instead.
+      const parentTo = reply.remapped.find((r) => r.from === op.parent)?.to;
+      const after = this.trees.get(file);
+      const parent = parentTo && after ? findByStart(after, parentTo.start) : undefined;
+      const moved = parent?.children.find(
+        (c) => c.editability.structure && c.jsxPath.at(-1) === op.index,
+      );
+      reply.remapped = reply.remapped.filter((r) => r.from !== op.target);
+      if (moved && after) {
+        reply.remapped.push({
+          from: op.target,
+          to: {
+            fileId: after.fileId,
+            start: moved.range.start,
+            jsxPath: moved.jsxPath,
+            contentHash: after.contentHash,
+          },
+        });
+      }
+    }
     if (reply.type === 'applied' && splices.length > 0) {
       this.undoStack.push({ file, splices: this.lastInverse!, hashBefore: reply.contentHash });
       this.redoStack = [];
@@ -270,6 +298,7 @@ export class Project {
       kind: node.kind,
       jsxPath: node.jsxPath,
       editability: node.editability,
+      slots: node.slots.length,
       classes: node.classSegments
         ? node.classSegments.flatMap((r) =>
             tree.code.slice(r.start, r.end).split(/\s+/).filter(Boolean),
@@ -299,4 +328,37 @@ function refsOf(op: EditOp): NodeRef[] {
   if ('parent' in op) refs.push(op.parent);
   if ('targets' in op) refs.push(...op.targets);
   return refs;
+}
+
+/**
+ * Formats new JSX with Prettier and the project's own config, so inserted code looks like
+ * the code around it. Returns `undefined` on any surprise; the adapter then falls back to
+ * its built-in printer, which is always valid.
+ */
+export async function formatSnippet(
+  root: string,
+  file: string,
+  node: NewNode,
+): Promise<string | undefined> {
+  try {
+    const prettier = await import('prettier');
+    const config = (await prettier.resolveConfig(path.join(root, file))) ?? {};
+    const raw = printNewNode(node, '', '  ', '\n');
+    const formatted = await prettier.format(`<>\n${raw}\n</>;\n`, {
+      ...config,
+      parser: 'babel-ts',
+    });
+    const lines = formatted.trimEnd().split(/\r?\n/);
+    const first = lines[0]?.trim();
+    const last = lines.at(-1)?.trim();
+    if ((first !== '<>' && first !== ';<>') || (last !== '</>;' && last !== '</>'))
+      return undefined;
+    const inner = lines.slice(1, -1);
+    const indent = /^[ \t]*/.exec(inner[0] ?? '')![0];
+    if (inner.length === 0 || !inner.every((l) => l === '' || l.startsWith(indent)))
+      return undefined;
+    return inner.map((l) => l.slice(indent.length)).join('\n');
+  } catch {
+    return undefined;
+  }
 }

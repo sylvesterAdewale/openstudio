@@ -1,4 +1,4 @@
-export { applyOp } from './apply.js';
+export { applyOp, type ApplyOptions } from './apply.js';
 export { fileIdFor, hashContent } from './hash.js';
 export { instrument, type Instrumented } from './instrument.js';
 export {

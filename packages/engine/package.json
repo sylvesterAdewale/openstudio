@@ -22,6 +22,7 @@
     "@openstudio/core": "workspace:*",
     "@openstudio/next": "workspace:*",
     "chokidar": "^6.0.0",
+    "prettier": "^3.10.1",
     "ws": "^8.23.0"
   },
   "devDependencies": {

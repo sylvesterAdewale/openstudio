@@ -16,7 +16,20 @@ import {
 import { collectImports, escapeJsxText, printAttribute, printNewNode } from './print.js';
 
 /** Compiles one edit op to text splices against `tree.code`, or says why it cannot. */
-export function applyOp(tree: NextSourceTree, op: EditOp): Splice[] | Rejection {
+export type ApplyOptions = {
+  /**
+   * For `insert`: the new JSX already formatted by the caller (the engine runs Prettier
+   * with the project's config), at zero indent with \n line ends. Without it the built-in
+   * printer is used.
+   */
+  snippet?: string | undefined;
+};
+
+export function applyOp(
+  tree: NextSourceTree,
+  op: EditOp,
+  options: ApplyOptions = {},
+): Splice[] | Rejection {
   if (tree.syntaxError) return reject('locked', `File has a syntax error: ${tree.syntaxError}`);
   switch (op.kind) {
     case 'setText':
@@ -37,7 +50,9 @@ export function applyOp(tree: NextSourceTree, op: EditOp): Splice[] | Rejection 
     case 'remove':
       return withTarget(tree, op.target, (node) => remove(tree, node));
     case 'insert':
-      return withTarget(tree, op.parent, (parent) => insert(tree, parent, op.index, op.node));
+      return withTarget(tree, op.parent, (parent) =>
+        insert(tree, parent, op.index, op.node, options.snippet),
+      );
     case 'move':
       if (op.target.fileId !== op.parent.fileId) {
         return reject('cross-file', 'Moving between files is not supported yet');
@@ -225,6 +240,7 @@ function insert(
   parent: NextNode,
   index: number,
   node: NewNode,
+  snippet: string | undefined,
 ): Splice[] | Rejection {
   if (index > parent.slots.length) {
     return reject(
@@ -239,7 +255,13 @@ function insert(
     parent,
     parent.slots.map((s) => s.range),
     index,
-    (indent) => printNewNode(node, indent, unit, eol),
+    (indent) =>
+      snippet === undefined
+        ? printNewNode(node, indent, unit, eol)
+        : snippet
+            .split('\n')
+            .map((line, i) => (i > 0 && line !== '' ? indent + line : line))
+            .join(eol),
   );
   return [...placed, ...importSplices(tree, node)];
 }
