@@ -22,6 +22,17 @@ const check = (label, ok, detail = '') => {
   console.log(`  ${ok ? 'ok  ' : 'FAIL'} ${label}${detail ? ` (${detail})` : ''}`);
 };
 
+/** Polls the page file until it equals `expected` (or 8 seconds pass). */
+async function fileBecomes(expected) {
+  for (let i = 0; i < 80; i++) {
+    if (readFileSync(pageFile, 'utf8') === expected) return true;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return false;
+}
+
+/** Notices the studio showed while undoing, for diagnosis. */
+const notices = [];
 let engine;
 let browser;
 try {
@@ -106,14 +117,21 @@ try {
 
   await page.locator('[data-canvas]').click({ position: { x: 5, y: 5 } });
   for (let i = 0; i < 4; i++) {
+    const beforeUndo = readFileSync(pageFile, 'utf8');
     await page.keyboard.press('Control+z');
-    await page.waitForTimeout(400);
+    for (let t = 0; t < 50 && readFileSync(pageFile, 'utf8') === beforeUndo; t++) {
+      await page.waitForTimeout(100);
+      // An undo the engine refuses shows a notice; surface it instead of failing silently.
+      const said = await page.locator('[role=status]').allTextContents();
+      if (said.length > 0 && !notices.includes(said[0])) notices.push(said[0]);
+    }
   }
-  await desktop.locator('section.os-ui-probe').waitFor({ state: 'detached', timeout: 15000 });
   check(
     'undoing each step restores the file byte for byte',
-    readFileSync(pageFile, 'utf8') === original,
+    await fileBecomes(original),
+    notices.length > 0 ? `the studio said: ${notices.join(' | ')}` : '',
   );
+  await desktop.locator('section.os-ui-probe').waitFor({ state: 'detached', timeout: 15000 });
 
   console.log('Insert and drag in Layers');
   const undoFromCanvas = async () => {
@@ -146,10 +164,7 @@ try {
   const movedUp = original
     .replace(counterLine, '')
     .replace('      <section', counterLine + '      <section');
-  check(
-    'dragging a row above another moves the element in source',
-    readFileSync(pageFile, 'utf8') === movedUp,
-  );
+  check('dragging a row above another moves the element in source', await fileBecomes(movedUp));
   check(
     'the selection follows the moved element',
     (await page.getByRole('heading', { name: 'Counter' }).count()) === 1,
@@ -172,6 +187,83 @@ try {
   check(
     'a component root cannot be dragged',
     (await row('main').count()) === 0 && (await rootRow.count()) === 1,
+  );
+
+  console.log('Duplicate');
+  await row('Counter').click();
+  await page.getByRole('button', { name: 'Duplicate' }).click();
+  await page.waitForFunction(
+    () =>
+      document
+        .querySelector('iframe[title="Desktop preview"]')
+        ?.contentDocument?.querySelectorAll('main > button[data-os]').length === 2,
+    null,
+    { timeout: 15000 },
+  );
+  check(
+    'Duplicate copies the element right after itself, and nothing else',
+    readFileSync(pageFile, 'utf8') === original.replace(counterLine, counterLine + counterLine),
+  );
+  await undoFromCanvas();
+  await page.waitForTimeout(600);
+  check('undo removes the copy', readFileSync(pageFile, 'utf8') === original);
+
+  console.log('Drag on the canvas');
+  const dragOnCanvas = async (from, to) => {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 14 });
+    const lines = await page.locator('[data-drop-indicator]').count();
+    await page.mouse.up();
+    return lines;
+  };
+  const centre = (box) => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
+  const counterBox = await desktop.locator('main > button[data-os]').boundingBox();
+  const gridBox = await desktop.locator('section.grid').boundingBox();
+  // Release just inside the top edge of the grid section: "above it, in its parent".
+  const shown = await dragOnCanvas(centre(counterBox), {
+    x: gridBox.x + gridBox.width / 2,
+    y: gridBox.y + 1,
+  });
+  check('a drop line is shown while dragging', shown === 1);
+  await page.getByRole('heading', { name: 'Counter' }).waitFor({ timeout: 15000 });
+  const draggedOk = await fileBecomes(movedUp);
+  const shape = () =>
+    (readFileSync(pageFile, 'utf8').match(/^ {6}<[A-Za-z]+/gm) ?? [])
+      .map((t) => t.trim())
+      .join(' ');
+  check(
+    'dragging the rendered button moves <Counter /> in the page source',
+    draggedOk,
+    draggedOk
+      ? ''
+      : `main is now: ${shape()} | notice: ${(await page.locator('[role=status]').allTextContents()).join('/')}`,
+  );
+  await undoFromCanvas();
+  check('undo puts it back byte for byte', await fileBecomes(original));
+
+  // The undo re-renders the page. Measure positions only once the old order is back.
+  await page.waitForFunction(
+    () => {
+      const frame = document.querySelector('iframe[title="Desktop preview"]');
+      const main = frame?.contentDocument?.querySelector('main');
+      return main?.children[1]?.tagName === 'SECTION' && main.children[2]?.tagName === 'BUTTON';
+    },
+    null,
+    { timeout: 15000 },
+  );
+  await page.waitForTimeout(500);
+  const cards = desktop.locator('article[data-os]');
+  const firstCard = await cards.nth(0).boundingBox();
+  const lockedLines = await dragOnCanvas(
+    // Top padding, centred: the corner itself is rounded off and belongs to the grid.
+    { x: firstCard.x + firstCard.width / 2, y: firstCard.y + 3 },
+    centre(await cards.nth(2).boundingBox()),
+  );
+  await page.getByText('List items come from data').waitFor({ timeout: 5000 });
+  check(
+    'a list item refuses to drag and says why',
+    lockedLines === 0 && readFileSync(pageFile, 'utf8') === original,
   );
 
   console.log('Select on the canvas');

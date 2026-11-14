@@ -10,6 +10,7 @@ import {
   type Trigger,
 } from '@openstudio/core';
 import type { OutlineFile, OutlineNode } from '@openstudio/engine';
+import type { InstanceIndex } from '@openstudio/next';
 import { create } from 'zustand';
 import type { View } from './canvas/coords.js';
 import { api, connect, hasToken, type Connection } from './engine.js';
@@ -26,6 +27,7 @@ export type NodeOp =
   | { kind: 'setText'; text: string }
   | { kind: 'setClasses'; add: string[]; remove: string[]; breakpoint?: 'md' | 'lg' }
   | { kind: 'remove' }
+  | { kind: 'duplicate' }
   /** Adds a new element as the last child of the selection. */
   | { kind: 'insert'; node: NewNode };
 
@@ -43,10 +45,13 @@ type StudioState = {
   view: View;
   /** Short message for the user, e.g. why an op was refused. */
   notice: string | null;
+  /** Which component instances render which root elements; used to drag instances. */
+  instances: InstanceIndex;
   /** In memory only until Phase 2 writes `setAnimation`. Keyed by file and path. */
   effects: Record<string, Animation[]>;
 
   init(): void;
+  say(message: string): void;
   openRoute(path: string): Promise<void>;
   closeRoute(): void;
   select(id: string | null): Promise<void>;
@@ -203,6 +208,7 @@ export const useStudio = create<StudioState>((set, get) => {
       if (node) nextSelection = { id: node.id, file: selection.file, jsxPath: node.jsxPath };
     }
     set({ files: next, selection: nextSelection });
+    void api.instances().then((instances) => set({ instances }));
   };
 
   const settle = async (reply: Awaited<ReturnType<Connection['send']>>, selectedRef?: NodeRef) => {
@@ -225,6 +231,9 @@ export const useStudio = create<StudioState>((set, get) => {
     view: { pan: { x: 48, y: 72 }, zoom: 0.4 },
     notice: null,
     effects: {},
+
+    instances: {},
+    say: notify,
 
     init: () => {
       if (!hasToken || connection) return;
@@ -251,6 +260,7 @@ export const useStudio = create<StudioState>((set, get) => {
       set({ route: path, files: [], selection: null, hoverId: null, leftTab: 'layers' });
       try {
         set({ files: await api.outline(path) });
+        set({ instances: await api.instances() });
       } catch (error) {
         notify(`Could not load ${path}: ${String(error)}`);
       }

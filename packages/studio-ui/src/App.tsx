@@ -21,6 +21,9 @@ export function App() {
       } else if (mod && event.key.toLowerCase() === 'y') {
         event.preventDefault();
         void state.redo();
+      } else if (mod && event.key.toLowerCase() === 'd' && state.selection) {
+        event.preventDefault();
+        void state.run({ kind: 'duplicate' });
       } else if (event.key === 'Escape') {
         void state.select(null);
       } else if ((event.key === 'Delete' || event.key === 'Backspace') && state.selection) {

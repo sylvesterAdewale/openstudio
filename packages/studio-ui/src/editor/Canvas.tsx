@@ -1,6 +1,7 @@
 import { ChevronRight } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { fit, frameToScreen, zoomAt, type Box, type Point } from '../canvas/coords.js';
+import { computeDrop, draggableAt, type Drop, type DropMemory } from '../canvas/drag.js';
 import { locate, useStudio, type Breakpoint } from '../store.js';
 import { cx } from '../ui.js';
 
@@ -28,6 +29,9 @@ export function Canvas() {
   const frames = useRef(new Map<Breakpoint, HTMLIFrameElement>());
   const [heights, setHeights] = useState<Record<string, number>>({});
   const [outlines, setOutlines] = useState<Outline[]>([]);
+  /** Where the element being dragged would land, and in which frame. */
+  const [drop, setDrop] = useState<(Drop & { frameX: number }) | null>(null);
+  const dropRef = useRef<Drop | null>(null);
 
   /** Wheel pans; with Ctrl or Cmd it zooms around the pointer. `at` is in canvas pixels. */
   const onWheel = useRef((event: WheelEvent, at: Point) => {
@@ -128,6 +132,60 @@ export function Canvas() {
     };
     doc.addEventListener('pointermove', (e) => useStudio.getState().setHover(idOf(e.target)), true);
     doc.addEventListener('pointerleave', () => useStudio.getState().setHover(null));
+
+    // Drag to move. A press becomes a drag once the pointer has travelled 5px.
+    let press: { x: number; y: number; target: Element } | null = null;
+    let drag: { id: string; memory?: DropMemory } | null = null;
+    let suppressClick = false;
+    const show = (next: Drop | null) => {
+      dropRef.current = next;
+      setDrop(next ? { ...next, frameX: frame.x } : null);
+    };
+    doc.addEventListener(
+      'pointerdown',
+      (e) => {
+        const target = e.target as Element | null;
+        press =
+          target && typeof target.closest === 'function'
+            ? { x: e.clientX, y: e.clientY, target }
+            : null;
+      },
+      true,
+    );
+    doc.addEventListener(
+      'pointermove',
+      (e) => {
+        if (!press) return;
+        if (!drag) {
+          if (Math.hypot(e.clientX - press.x, e.clientY - press.y) < 5) return;
+          const what = draggableAt(press.target);
+          if ('reason' in what) {
+            press = null;
+            return useStudio.getState().say(what.reason);
+          }
+          drag = { id: what.id };
+          void useStudio.getState().select(what.id);
+        }
+        const next = computeDrop(doc, { x: e.clientX, y: e.clientY }, drag.id, drag.memory);
+        if (next) drag.memory = { parentId: next.parentId, position: next.position };
+        show(next);
+      },
+      true,
+    );
+    const finish = (commit: boolean) => () => {
+      const landing = dropRef.current;
+      if (drag) {
+        suppressClick = commit;
+        if (commit && landing) {
+          void useStudio.getState().move(drag.id, landing.parentId, landing.index);
+        }
+      }
+      press = null;
+      drag = null;
+      show(null);
+    };
+    doc.addEventListener('pointerup', finish(true), true);
+    doc.addEventListener('pointerleave', finish(false));
     for (const type of ['click', 'mousedown', 'pointerdown', 'submit', 'dblclick'] as const) {
       doc.addEventListener(
         type,
@@ -135,6 +193,11 @@ export function Canvas() {
           e.preventDefault();
           e.stopPropagation();
           if (type !== 'click') return;
+          // The click that ends a drag is not a selection.
+          if (suppressClick) {
+            suppressClick = false;
+            return;
+          }
           const state = useStudio.getState();
           state.setBreakpoint(frame.id);
           void state.select(idOf(e.target));
@@ -222,6 +285,22 @@ export function Canvas() {
           </div>
         ))}
       </div>
+      {drop &&
+        (() => {
+          const line = frameToScreen(drop.line, { x: drop.frameX, y: LABEL_HEIGHT }, view);
+          return (
+            <div
+              data-drop-indicator
+              className="pointer-events-none absolute rounded-full bg-accent"
+              style={{
+                left: line.x,
+                top: line.y,
+                width: Math.max(3, line.width),
+                height: Math.max(3, line.height),
+              }}
+            />
+          );
+        })()}
       <Breadcrumbs />
       <Notice />
     </div>

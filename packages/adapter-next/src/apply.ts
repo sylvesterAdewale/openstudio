@@ -49,6 +49,8 @@ export function applyOp(
       return withTarget(tree, op.target, (node) => setProp(tree, node, op.name, op.value));
     case 'remove':
       return withTarget(tree, op.target, (node) => remove(tree, node));
+    case 'duplicate':
+      return withTarget(tree, op.target, (node) => duplicate(tree, node));
     case 'insert':
       return withTarget(tree, op.parent, (parent) =>
         insert(tree, parent, op.index, op.node, options.snippet),
@@ -220,6 +222,16 @@ function remove(tree: NextSourceTree, node: NextNode): Splice[] | Rejection {
   // Removing an only child collapses the parent to <div></div> rather than leaving a gap.
   if (parent?.innerRange && parent.slots.length === 1) return [{ ...parent.innerRange, text: '' }];
   return [{ ...removalRange(tree, node), text: '' }];
+}
+
+/** The copy goes right after the original: on its own line if the original has one. */
+function duplicate(tree: NextSourceTree, node: NextNode): Splice[] | Rejection {
+  if (!node.editability.structure) return reject('locked', lockMessage(node, 'duplicated'));
+  const { code } = tree;
+  const source = code.slice(node.range.start, node.range.end);
+  const ownLine = startsLine(code, node.range.start);
+  const text = ownLine ? eolOf(code) + indentAt(code, node.range.start) + source : source;
+  return [{ start: node.range.end, end: node.range.end, text }];
 }
 
 function lockMessage(node: NextNode, verb: string): string {

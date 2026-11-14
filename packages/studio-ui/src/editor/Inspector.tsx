@@ -75,6 +75,13 @@ function NodeInspector({ found, stableKey }: { found: Located; stableKey: string
         <Section title="Element">
           <button
             type="button"
+            onClick={() => void run({ kind: 'duplicate' })}
+            className="h-7 rounded-control bg-control px-2 text-left font-medium text-fg-2 hover:bg-control-hover hover:text-fg"
+          >
+            Duplicate
+          </button>
+          <button
+            type="button"
             onClick={() => void run({ kind: 'remove' })}
             className="h-7 rounded-control bg-control px-2 text-left font-medium text-fg-2 hover:bg-control-hover hover:text-fg"
           >

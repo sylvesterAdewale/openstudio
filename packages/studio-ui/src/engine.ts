@@ -1,5 +1,6 @@
 import type { ClientMessage, Route, ServerMessage } from '@openstudio/core';
 import type { OutlineFile } from '@openstudio/engine';
+import type { InstanceIndex } from '@openstudio/next';
 
 /** The studio's link to the engine: read-only queries over HTTP, edits over a WebSocket. */
 
@@ -19,6 +20,7 @@ export const api = {
   routes: () => get<Route[]>('routes'),
   outline: (route: string) => get<OutlineFile[]>('outline', { route }),
   file: (fileId: string) => get<OutlineFile>('file', { fileId }),
+  instances: () => get<InstanceIndex>('instances'),
 };
 
 export type Reply = Extract<ServerMessage, { type: 'applied' | 'rejected' }>;

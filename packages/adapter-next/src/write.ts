@@ -27,6 +27,34 @@ export function resolveWritable(root: string, relativePath: string): string | Re
   return full;
 }
 
+const BUSY = new Set(['EPERM', 'EBUSY', 'EACCES']);
+
+/**
+ * Renames `from` over `to`, retrying while the target is briefly locked.
+ *
+ * On Windows a rename fails with EPERM (or EBUSY / EACCES) while any other process has the
+ * target open, and a dev server's watcher or a code editor opens the file the moment it
+ * changes. The lock lasts milliseconds, so a few spaced retries make the write reliable.
+ * Any other error, or a lock that outlasts the retries, is thrown.
+ */
+export async function renameWithRetry(
+  from: string,
+  to: string,
+  doRename: (from: string, to: string) => Promise<void> = rename,
+  attempts = 12,
+): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await doRename(from, to);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (attempt >= attempts || !code || !BUSY.has(code)) throw error;
+      // 10, 20, 30… ms: about 0.7 s in total before giving up.
+      await new Promise((resolve) => setTimeout(resolve, attempt * 10));
+    }
+  }
+}
+
 /**
  * The only way splices reach disk. In order: the path is checked, the file on disk must
  * still be the version the splices were computed against, the result must parse, and the
@@ -54,7 +82,7 @@ export async function commitSplices(
     const temp = `${full}.${randomBytes(6).toString('hex')}.tmp`;
     try {
       await writeFile(temp, code, 'utf8');
-      await rename(temp, full);
+      await renameWithRetry(temp, full);
     } catch (cause) {
       await rm(temp, { force: true });
       throw cause;

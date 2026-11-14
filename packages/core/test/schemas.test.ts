@@ -88,6 +88,7 @@ describe('EditOpSchema', () => {
       { kind: 'insert', parent: ref, index: 0, node: { tag: 'div', classes: ['flex', 'gap-4'] } },
       { kind: 'move', target: ref, parent: ref, index: 2 },
       { kind: 'remove', target: ref },
+      { kind: 'duplicate', target: ref },
       { kind: 'setText', target: ref, text: 'Hello' },
       { kind: 'setClasses', target: ref, add: ['p-6'], remove: [], breakpoint: 'md' },
       { kind: 'setProp', target: ref, name: 'href', value: '/pricing' },

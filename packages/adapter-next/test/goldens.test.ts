@@ -36,7 +36,15 @@ const cases = readdirSync(FIXTURES, { withFileTypes: true })
 
 describe('op goldens', () => {
   it('has at least 5 goldens for every implemented op', () => {
-    for (const kind of ['setText', 'setClasses', 'setProp', 'remove', 'insert', 'move']) {
+    for (const kind of [
+      'setText',
+      'setClasses',
+      'setProp',
+      'remove',
+      'duplicate',
+      'insert',
+      'move',
+    ]) {
       const count = cases.filter((c) => c.startsWith(`${kind}-`)).length;
       expect(count, kind).toBeGreaterThanOrEqual(5);
     }

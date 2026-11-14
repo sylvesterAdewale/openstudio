@@ -19,6 +19,8 @@ export const EditOpSchema = z.discriminatedUnion('kind', [
     index,
   }),
   z.object({ kind: z.literal('remove'), target: NodeRefSchema }),
+  /** Copies an element, source and all, and places the copy right after it. */
+  z.object({ kind: z.literal('duplicate'), target: NodeRefSchema }),
   z.object({ kind: z.literal('setText'), target: NodeRefSchema, text: z.string() }),
   z.object({
     kind: z.literal('setClasses'),

@@ -156,6 +156,9 @@ describe('corpus', () => {
       const removed = run(tree, { kind: 'remove', target }, parent, `${at} remove`);
       if (!node.editability.structure) expect(removed, `${at}: locked remove`).toBe('rejected');
 
+      const copied = run(tree, { kind: 'duplicate', target }, parent, `${at} duplicate`);
+      if (!node.editability.structure) expect(copied, `${at}: locked duplicate`).toBe('rejected');
+
       if (parent && node.editability.structure) {
         const last = parent.slots.length - 1;
         for (const index of [0, last]) {
