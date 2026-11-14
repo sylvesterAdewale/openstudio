@@ -1,8 +1,8 @@
 import type { LockReason } from '@openstudio/core';
 import { Lock, X } from 'lucide-react';
 import { useState } from 'react';
-import { effectKey, locate, useStudio, type Located } from '../store.js';
-import { Section } from '../ui.js';
+import { effectKey, FRAME_PREFIX, FRAME_WIDTH, locate, useStudio, type Located } from '../store.js';
+import { cx, Section } from '../ui.js';
 import { EffectsSection } from './Effects.js';
 
 const LOCK_COPY: Record<LockReason, string> = {
@@ -63,49 +63,7 @@ function NodeInspector({ found, stableKey }: { found: Located; stableKey: string
 
       {editability.text && <TextSection />}
 
-      <Section title="Classes">
-        {node.classes === null || !editability.classes ? (
-          <p className="text-fg-3">{LOCK_COPY['dynamic-class']}</p>
-        ) : (
-          <>
-            {node.classes.length > 0 && (
-              <ul className="flex flex-wrap gap-1">
-                {node.classes.map((token, i) => (
-                  <li
-                    key={`${token}-${i}`}
-                    className="flex h-6 items-center gap-0.5 rounded-[6px] bg-control pl-1.5 font-mono text-[11px] text-fg-2"
-                  >
-                    {token}
-                    <button
-                      type="button"
-                      aria-label={`Remove ${token}`}
-                      onClick={() => void run({ kind: 'setClasses', add: [], remove: [token] })}
-                      className="grid size-5 place-items-center rounded-[4px] text-fg-3 hover:bg-control-hover hover:text-fg"
-                    >
-                      <X size={10} />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <CommitInput
-              label="Add classes"
-              placeholder="Add classes…"
-              mono
-              onCommit={(value) => {
-                const add = value.split(/\s+/).filter(Boolean);
-                if (add.length > 0) void run({ kind: 'setClasses', add, remove: [] });
-              }}
-            />
-            {editability.classesPartial && (
-              <p className="text-fg-3">
-                Part of this class list is computed in code, so these classes may be overridden by
-                props.
-              </p>
-            )}
-          </>
-        )}
-      </Section>
+      <ClassesSection found={found} />
 
       <EffectsSection nodeId={stableKey} />
       <p className="px-4 py-3 text-fg-3">
@@ -183,5 +141,98 @@ function CommitInput({
       }}
       className={`h-7 w-full select-text rounded-control bg-control px-2 text-fg outline-none placeholder:text-fg-3 focus:outline focus:outline-accent ${mono ? 'font-mono text-[11px]' : ''}`}
     />
+  );
+}
+
+/** Tailwind's default breakpoints: the width at which each prefix starts to apply. */
+const MIN_WIDTH: Record<string, number> = { sm: 640, md: 768, lg: 1024, xl: 1280, '2xl': 1536 };
+const FRAME_NAME = { phone: 'Phone', tablet: 'Tablet', desktop: 'Desktop' } as const;
+
+/** The breakpoint prefix a token already carries, if any. */
+function breakpointOf(token: string): string | undefined {
+  return token.split(':').find((part) => part in MIN_WIDTH);
+}
+
+/**
+ * Classes as written in source. Editing follows the active frame: Phone edits the base
+ * classes, Tablet writes `md:`, Desktop writes `lg:`. Classes that do not apply at the
+ * active frame's width are dimmed.
+ */
+function ClassesSection({ found }: { found: Located }) {
+  const { node } = found;
+  const run = useStudio((s) => s.run);
+  const breakpoint = useStudio((s) => s.breakpoint);
+  const prefix = FRAME_PREFIX[breakpoint];
+  const applies = (token: string) => {
+    const own = breakpointOf(token);
+    return own === undefined || MIN_WIDTH[own]! <= FRAME_WIDTH[breakpoint];
+  };
+
+  if (node.classes === null || !node.editability.classes) {
+    return (
+      <Section title="Classes">
+        <p className="text-fg-3">{LOCK_COPY['dynamic-class']}</p>
+      </Section>
+    );
+  }
+  return (
+    <Section title="Classes">
+      {node.classes.length > 0 && (
+        <ul className="flex flex-wrap gap-1">
+          {node.classes.map((token, i) => (
+            <li
+              key={`${token}-${i}`}
+              title={
+                applies(token) ? undefined : `Does not apply at ${FRAME_NAME[breakpoint]} width`
+              }
+              className={cx(
+                'flex h-6 items-center gap-0.5 rounded-[6px] bg-control pl-1.5 font-mono text-[11px]',
+                applies(token) ? 'text-fg-2' : 'text-fg-3 opacity-60',
+              )}
+            >
+              {token}
+              <button
+                type="button"
+                aria-label={`Remove ${token}`}
+                onClick={() => void run({ kind: 'setClasses', add: [], remove: [token] })}
+                className="grid size-5 place-items-center rounded-[4px] text-fg-3 hover:bg-control-hover hover:text-fg"
+              >
+                <X size={10} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <CommitInput
+        label="Add classes"
+        placeholder={prefix ? `Add classes at ${prefix}:…` : 'Add classes…'}
+        mono
+        onCommit={(value) => {
+          const tokens = value.split(/\s+/).filter(Boolean);
+          // A token typed with its own breakpoint is written exactly as typed.
+          const explicit = tokens.filter((t) => breakpointOf(t) !== undefined);
+          const plain = tokens.filter((t) => breakpointOf(t) === undefined);
+          if (explicit.length > 0) void run({ kind: 'setClasses', add: explicit, remove: [] });
+          if (plain.length > 0) {
+            void run({
+              kind: 'setClasses',
+              add: plain,
+              remove: [],
+              ...(prefix ? { breakpoint: prefix } : {}),
+            });
+          }
+        }}
+      />
+      <p className="text-fg-3">
+        {prefix
+          ? `${FRAME_NAME[breakpoint]} frame: new classes are written with ${prefix}: and apply from ${MIN_WIDTH[prefix]}px up. Switch to Phone to edit the base.`
+          : 'Phone frame: new classes are the base and apply at every width unless a larger breakpoint overrides them.'}
+      </p>
+      {node.editability.classesPartial && (
+        <p className="text-fg-3">
+          Part of this class list is computed in code, so these classes may be overridden by props.
+        </p>
+      )}
+    </Section>
   );
 }

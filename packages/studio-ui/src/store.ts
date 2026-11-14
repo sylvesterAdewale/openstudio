@@ -23,7 +23,7 @@ export type Selection = { id: string; file: string; jsxPath: number[] };
 /** Ops as the UI writes them: the store fills in the target ref. */
 export type NodeOp =
   | { kind: 'setText'; text: string }
-  | { kind: 'setClasses'; add: string[]; remove: string[] }
+  | { kind: 'setClasses'; add: string[]; remove: string[]; breakpoint?: 'md' | 'lg' }
   | { kind: 'remove' };
 
 type StudioState = {
@@ -100,6 +100,17 @@ function locateByPath(files: readonly OutlineFile[], file: string, jsxPath: numb
   }
   return undefined;
 }
+
+/**
+ * Mobile-first, as the TSD defines it: the Phone frame edits unprefixed (base) classes, the
+ * Tablet frame writes `md:` and the Desktop frame writes `lg:`.
+ */
+export const FRAME_PREFIX: Record<Breakpoint, 'md' | 'lg' | undefined> = {
+  phone: undefined,
+  tablet: 'md',
+  desktop: 'lg',
+};
+export const FRAME_WIDTH: Record<Breakpoint, number> = { phone: 390, tablet: 768, desktop: 1440 };
 
 export const effectKey = (selection: Selection) =>
   `${selection.file}#${selection.jsxPath.join('.')}`;

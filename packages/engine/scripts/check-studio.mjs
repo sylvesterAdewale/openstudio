@@ -68,15 +68,20 @@ try {
   check('selection is outlined in all three frames', (await boxes()) === 3);
   await shot('selected');
 
-  await page.getByLabel('Add classes').fill('os-ui-probe');
-  await page.getByLabel('Add classes').press('Enter');
+  // Mobile-first: the Phone frame edits base classes, Tablet writes md:, Desktop writes lg:.
+  const addClass = async (frameButton, token) => {
+    await page.getByRole('button', { name: frameButton }).click();
+    await page.getByLabel('Add classes').fill(token);
+    await page.getByLabel('Add classes').press('Enter');
+  };
+  const before = 'md:grid-cols-3"';
+  await addClass('Phone · 390', 'os-ui-probe');
   await desktop.locator('section.os-ui-probe').waitFor({ timeout: 15000 });
   await phone.locator('section.os-ui-probe').waitFor({ timeout: 15000 });
   check('the edit reaches every frame', true);
   check(
-    'the file has exactly that change',
-    readFileSync(pageFile, 'utf8') ===
-      original.replace('md:grid-cols-3"', 'md:grid-cols-3 os-ui-probe"'),
+    'Phone frame writes an unprefixed base class, and nothing else changes',
+    readFileSync(pageFile, 'utf8') === original.replace(before, 'md:grid-cols-3 os-ui-probe"'),
   );
   await page.getByText('os-ui-probe', { exact: true }).waitFor();
   check(
@@ -88,10 +93,27 @@ try {
   );
   check('and is still outlined', true);
 
+  await addClass('Tablet · 768', 'os-tab');
+  await page.getByText('md:os-tab', { exact: true }).waitFor({ timeout: 15000 });
+  await addClass('Desktop · 1440', 'os-desk xl:os-explicit');
+  await page.getByText('lg:os-desk', { exact: true }).waitFor({ timeout: 15000 });
+  check(
+    'Tablet writes md:, Desktop writes lg:, an explicit prefix is kept as typed',
+    readFileSync(pageFile, 'utf8') ===
+      original.replace(before, 'md:grid-cols-3 os-ui-probe md:os-tab xl:os-explicit lg:os-desk"'),
+    readFileSync(pageFile, 'utf8').match(/md:grid-cols-3[^"]*/)?.[0],
+  );
+
   await page.locator('[data-canvas]').click({ position: { x: 5, y: 5 } });
-  await page.keyboard.press('Control+z');
+  for (let i = 0; i < 4; i++) {
+    await page.keyboard.press('Control+z');
+    await page.waitForTimeout(400);
+  }
   await desktop.locator('section.os-ui-probe').waitFor({ state: 'detached', timeout: 15000 });
-  check('Ctrl+Z restores the file byte for byte', readFileSync(pageFile, 'utf8') === original);
+  check(
+    'undoing each step restores the file byte for byte',
+    readFileSync(pageFile, 'utf8') === original,
+  );
 
   console.log('Select on the canvas');
   await desktop.locator('h1').first().click();
