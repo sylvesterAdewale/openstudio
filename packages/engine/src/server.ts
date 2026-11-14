@@ -251,6 +251,10 @@ async function api(url: URL, res: ServerResponse, project: Project): Promise<voi
       const outline = await project.outline(url.searchParams.get('route') ?? '/');
       return outline ? send(res, 200, outline) : send(res, 404, { error: 'No such route' });
     }
+    case 'source': {
+      const source = await project.sourceOf(url.searchParams.get('id') ?? '');
+      return source ? send(res, 200, source) : send(res, 404, { error: 'No such node' });
+    }
     case 'file': {
       const file = await project.outlineFile(url.searchParams.get('fileId') ?? '');
       return file ? send(res, 200, file) : send(res, 404, { error: 'No such file' });

@@ -2,7 +2,7 @@
 //   dashboard -> open a page -> three live frames -> select from Layers and from the canvas
 //   -> add a class in the inspector -> the file and all frames change -> undo with Ctrl+Z
 // Run with: pnpm test:studio     Pass a folder as the first argument to save screenshots.
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
@@ -73,7 +73,7 @@ try {
 
   console.log('Select from Layers, edit classes');
   await page.getByRole('treeitem').getByRole('button', { name: 'section', exact: true }).click();
-  await page.getByText('md:grid-cols-3').waitFor();
+  await page.getByText('md:grid-cols-3', { exact: true }).waitFor();
   const boxes = () => page.locator('.border-2.border-accent').count();
   await page.waitForFunction(
     () => document.querySelectorAll('.border-2.border-accent').length === 3,
@@ -378,6 +378,91 @@ try {
     (await desktop.locator('button[data-os]').textContent()).includes('Clicked 0 times'),
   );
   await shot('canvas-select');
+
+  console.log('Code panel and wrap');
+  await row('Counter').click();
+  const counterAt = original.slice(0, original.indexOf('<Counter')).split('\n').length;
+  await page.locator('[data-code]').waitFor({ timeout: 10000 });
+  check(
+    'the code panel shows the exact source and line',
+    (await page.locator('[data-code]').textContent()) === '<Counter />' &&
+      (await page.getByText('app/page.tsx:' + counterAt, { exact: true }).count()) === 1,
+  );
+  await page.getByRole('button', { name: 'Wrap in stack' }).click();
+  check(
+    'Wrap in stack puts a flex container around the element',
+    await fileBecomes(
+      original.replace(
+        counterLine,
+        '      <div className="flex flex-col gap-4">\n        <Counter />\n      </div>\n',
+      ),
+    ),
+  );
+  await page.getByRole('heading', { name: 'div' }).waitFor({ timeout: 15000 });
+  check('the selection moves to the new container', true);
+  await undoFromCanvas();
+  check('undo unwraps it', await fileBecomes(original));
+
+  console.log('Inline text');
+  const heroFile = path.join(root, 'components/Hero.tsx');
+  const heroOriginal = readFileSync(heroFile, 'utf8');
+  const heroBecomes = async (expected) => {
+    for (let i = 0; i < 80; i++) {
+      if (readFileSync(heroFile, 'utf8') === expected) return true;
+      await page.waitForTimeout(100);
+    }
+    return false;
+  };
+  const tagline = 'Design and animate on the real app.';
+  await desktop.getByText(tagline).first().dblclick();
+  await page.keyboard.type('Edited on the canvas');
+  await page.keyboard.press('Enter');
+  check(
+    'double-click, type, Enter rewrites the text in the component file',
+    await heroBecomes(heroOriginal.replace(tagline, 'Edited on the canvas')),
+  );
+  await desktop.getByText('Edited on the canvas').nth(1).waitFor({ timeout: 30000 });
+  check('both uses of the component show the new text', true);
+  await undoFromCanvas();
+  check('undo restores the component file', await heroBecomes(heroOriginal));
+
+  await desktop.getByText(tagline).first().waitFor({ timeout: 30000 });
+  await desktop.getByText(tagline).first().dblclick();
+  await page.keyboard.type('Thrown away');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(800);
+  check(
+    'Escape cancels an edit',
+    readFileSync(heroFile, 'utf8') === heroOriginal &&
+      (await desktop.getByText(tagline).count()) === 2,
+  );
+
+  await desktop.locator('article h3').first().dblclick();
+  await page.getByText('Only plain text can be edited here').waitFor({ timeout: 5000 });
+  check(
+    'text that comes from data is refused with a reason',
+    readFileSync(pageFile, 'utf8') === original,
+  );
+
+  console.log('New page');
+  await page.getByRole('button', { name: 'Back to pages' }).click();
+  await page.getByRole('button', { name: 'New page' }).click();
+  await page.getByLabel('New page path').fill('Bad Path');
+  await page.getByLabel('New page path').press('Enter');
+  await page.getByText('Use lowercase letters').waitFor({ timeout: 5000 });
+  check('an invalid path is refused', !existsSync(path.join(root, 'app/Bad Path')));
+  await page.getByLabel('New page path').fill('/pricing');
+  await page.getByLabel('New page path').press('Enter');
+  await desktop.getByRole('heading', { name: 'Pricing' }).waitFor({ timeout: 90000 });
+  check(
+    'a new page is created, opened and rendered',
+    existsSync(path.join(root, 'app/pricing/page.tsx')),
+  );
+  await page.getByRole('button', { name: 'Back to pages' }).click();
+  check(
+    'and is listed on the dashboard',
+    (await page.getByRole('button', { name: /app\/pricing\/page\.tsx/ }).count()) === 1,
+  );
 
   check('no uncaught errors in the studio', errors.length === 0, errors.join('; '));
 } catch (error) {

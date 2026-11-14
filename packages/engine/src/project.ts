@@ -1,4 +1,4 @@
-import { readdir, readFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
   isRejection,
@@ -22,6 +22,7 @@ import {
   findByStart,
   hashContent,
   parseSource,
+  resolveWritable,
   printNewNode,
   type InstanceIndex,
   type NextNode,
@@ -50,6 +51,14 @@ export type OutlineFile = {
   contentHash: string;
   syntaxError?: string;
   components: { name: string; roots: OutlineNode[] }[];
+};
+
+export type SourceExcerpt = {
+  file: string;
+  startLine: number;
+  endLine: number;
+  lines: string[];
+  truncated: boolean;
 };
 
 type Reply = Extract<ServerMessage, { type: 'applied' | 'rejected' }>;
@@ -134,7 +143,15 @@ export class Project {
   }
 
   async applyOp(id: string, op: EditOp): Promise<Reply> {
-    const ref = 'target' in op ? op.target : 'parent' in op ? op.parent : undefined;
+    if (op.kind === 'createRoute') return this.createRoute(id, op.path, op.layout ?? false);
+    const ref =
+      'target' in op
+        ? op.target
+        : 'parent' in op
+          ? op.parent
+          : 'targets' in op
+            ? op.targets[0]
+            : undefined;
     if (!ref)
       return this.rejected(id, reject('unsupported', `The "${op.kind}" op is not implemented yet`));
     const file = this.fileIds.get(ref.fileId);
@@ -312,6 +329,96 @@ export class Project {
       contentHash: tree.contentHash,
       ...(tree.syntaxError ? { syntaxError: tree.syntaxError } : {}),
       components: tree.components.map((c) => ({ name: c.name, roots: c.roots.map(toOutline) })),
+    };
+  }
+
+  /**
+   * Creates `app/<path>/page.tsx` (and `layout.tsx` if asked). It only ever adds files: an
+   * existing page is never overwritten. Not part of undo; delete the file to take it back.
+   */
+  private async createRoute(id: string, routePath: string, layout: boolean): Promise<Reply> {
+    const segments = routePath.split('/').filter(Boolean);
+    if (segments.length === 0 || !segments.every((s) => /^[a-z0-9][a-z0-9-]*$/.test(s))) {
+      return this.rejected(
+        id,
+        reject(
+          'unsupported',
+          'Use lowercase letters, numbers and dashes, like /pricing or /blog/archive',
+        ),
+      );
+    }
+    const appDir = this.files().some((f) => f.startsWith('src/app/')) ? 'src/app' : 'app';
+    const dir = [appDir, ...segments].join('/');
+    const pageFile = `${dir}/page.tsx`;
+    if (this.files().some((f) => f.startsWith(`${dir}/page.`))) {
+      return this.rejected(id, reject('unsupported', `/${segments.join('/')} already exists`));
+    }
+    const full = resolveWritable(this.root, pageFile);
+    if (typeof full !== 'string') return this.rejected(id, full);
+
+    const title = segments
+      .at(-1)!
+      .replace(/(^|-)([a-z0-9])/g, (_, dash, ch) => (dash ? ' ' : '') + ch.toUpperCase());
+    const name = title.replace(/[^A-Za-z0-9]/g, '').replace(/^(\d)/, '_$1');
+    const page = [
+      `export default function ${name}Page() {`,
+      '  return (',
+      '    <main className="flex min-h-screen flex-col items-center justify-center gap-4 p-6">',
+      `      <h1 className="text-4xl font-semibold">${title}</h1>`,
+      '    </main>',
+      '  );',
+      '}',
+      '',
+    ].join('\n');
+    await mkdir(path.dirname(full), { recursive: true });
+    await writeFile(full, page, { flag: 'wx' });
+    this.ownWrites.set(pageFile, hashContent(page));
+    if (layout) {
+      const layoutFile = `${dir}/layout.tsx`;
+      const layoutCode = [
+        "import type { ReactNode } from 'react';",
+        '',
+        `export default function ${name}Layout({ children }: { children: ReactNode }) {`,
+        '  return <div>{children}</div>;',
+        '}',
+        '',
+      ].join('\n');
+      await writeFile(path.join(this.root, layoutFile), layoutCode, { flag: 'wx' });
+      this.ownWrites.set(layoutFile, hashContent(layoutCode));
+      await this.load(layoutFile);
+    }
+    const tree = await this.load(pageFile);
+    return {
+      type: 'applied',
+      id,
+      fileId: tree.fileId,
+      contentHash: tree.contentHash,
+      remapped: [],
+    };
+  }
+
+  /** The source lines of one node, for the code panel. */
+  async sourceOf(nodeId: string): Promise<SourceExcerpt | undefined> {
+    const [fileId, start] = nodeId.split(':');
+    const file = fileId ? this.fileIds.get(fileId) : undefined;
+    if (!file) return undefined;
+    const tree = await this.fresh(file);
+    const node = findByStart(tree, Number(start));
+    if (!node) return undefined;
+    const before = tree.code.slice(0, node.range.start);
+    const startLine = before.split('\n').length;
+    const from = before.lastIndexOf('\n') + 1;
+    const lineEnd = tree.code.indexOf('\n', node.range.end);
+    const lines = tree.code
+      .slice(from, lineEnd === -1 ? tree.code.length : lineEnd)
+      .replaceAll('\r', '')
+      .split('\n');
+    return {
+      file,
+      startLine,
+      endLine: startLine + lines.length - 1,
+      lines: lines.slice(0, 80),
+      truncated: lines.length > 80,
     };
   }
 

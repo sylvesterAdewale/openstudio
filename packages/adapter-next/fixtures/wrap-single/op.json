@@ -1,0 +1,19 @@
+{
+  "kind": "wrap",
+  "targets": [
+    {
+      "jsxPath": [
+        0,
+        0,
+        1
+      ]
+    }
+  ],
+  "with": {
+    "tag": "div",
+    "classes": [
+      "flex",
+      "gap-4"
+    ]
+  }
+}

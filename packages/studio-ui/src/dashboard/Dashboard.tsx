@@ -1,5 +1,6 @@
 import type { Route } from '@openstudio/core';
-import { File } from 'lucide-react';
+import { File, Plus } from 'lucide-react';
+import { useState } from 'react';
 import { useStudio } from '../store.js';
 import { Logo, Pill } from '../ui.js';
 
@@ -21,6 +22,7 @@ export function Dashboard() {
   const status = useStudio((s) => s.status);
   const routes = useStudio((s) => s.routes);
   const copy = STATUS_COPY[status];
+  const notice = useStudio((s) => s.notice);
 
   return (
     <div className="grid h-full grid-cols-[240px_1fr] bg-panel">
@@ -48,8 +50,9 @@ export function Dashboard() {
       </aside>
 
       <main className="overflow-y-auto">
-        <header className="sticky top-0 z-10 flex h-14 items-center bg-panel/90 px-8 backdrop-blur">
+        <header className="sticky top-0 z-10 flex h-14 items-center justify-between bg-panel/90 px-8 backdrop-blur">
           <h1 className="text-[15px] font-semibold">Pages</h1>
+          {status === 'connected' && <NewPage />}
         </header>
         {routes.length === 0 ? (
           <p className="px-8 text-fg-3">
@@ -63,6 +66,15 @@ export function Dashboard() {
           </div>
         )}
       </main>
+      {/* Messages from the engine, such as why a page could not be created. */}
+      {notice && (
+        <div
+          role="status"
+          className="fixed bottom-4 left-1/2 max-w-[60%] -translate-x-1/2 rounded-control bg-panel px-3 py-2 font-medium shadow-lg ring-1 ring-warn/40"
+        >
+          {notice}
+        </div>
+      )}
     </div>
   );
 }
@@ -99,5 +111,45 @@ function RouteCard({ route }: { route: Route }) {
         {dynamic && <Pill>{route.params.join(', ')}</Pill>}
       </div>
     </button>
+  );
+}
+
+/** Asks for a path, creates `app/<path>/page.tsx` and opens it. */
+function NewPage() {
+  const createPage = useStudio((s) => s.createPage);
+  const [path, setPath] = useState<string | null>(null);
+  if (path === null) {
+    return (
+      <button
+        type="button"
+        onClick={() => setPath('')}
+        className="flex h-8 items-center gap-1.5 rounded-control bg-accent px-3 font-semibold text-white"
+      >
+        <Plus size={14} strokeWidth={2.5} />
+        New page
+      </button>
+    );
+  }
+  return (
+    <form
+      className="flex items-center gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (path.trim() !== '') void createPage(path).then((ok) => ok && setPath(null));
+      }}
+    >
+      <input
+        autoFocus
+        aria-label="New page path"
+        placeholder="/pricing"
+        value={path}
+        onChange={(e) => setPath(e.target.value)}
+        onKeyDown={(e) => e.key === 'Escape' && setPath(null)}
+        className="h-8 w-48 select-text rounded-control bg-control px-2.5 font-mono text-fg outline-none placeholder:text-fg-3 focus:outline focus:outline-accent"
+      />
+      <button type="submit" className="h-8 rounded-control bg-accent px-3 font-semibold text-white">
+        Create
+      </button>
+    </form>
   );
 }

@@ -1,4 +1,5 @@
 import {
+  isRejection,
   reject,
   type EditOp,
   type NewNode,
@@ -51,6 +52,17 @@ export function applyOp(
       return withTarget(tree, op.target, (node) => remove(tree, node));
     case 'duplicate':
       return withTarget(tree, op.target, (node) => duplicate(tree, node));
+    case 'wrap': {
+      const nodes: NextNode[] = [];
+      for (const ref of op.targets) {
+        const found = withTarget(tree, ref, (node) => {
+          nodes.push(node);
+          return [];
+        });
+        if (isRejection(found)) return found;
+      }
+      return wrap(tree, nodes, op.with);
+    }
     case 'insert':
       return withTarget(tree, op.parent, (parent) =>
         insert(tree, parent, op.index, op.node, options.snippet),
@@ -222,6 +234,57 @@ function remove(tree: NextSourceTree, node: NextNode): Splice[] | Rejection {
   // Removing an only child collapses the parent to <div></div> rather than leaving a gap.
   if (parent?.innerRange && parent.slots.length === 1) return [{ ...parent.innerRange, text: '' }];
   return [{ ...removalRange(tree, node), text: '' }];
+}
+
+/**
+ * Puts a new element around one node, or around several neighbouring siblings. A
+ * component's root can be wrapped; an element produced by `.map()` or a conditional
+ * cannot, because its `key` and its place in the expression belong to that element.
+ */
+function wrap(tree: NextSourceTree, nodes: NextNode[], wrapper: NewNode): Splice[] | Rejection {
+  if (wrapper.text !== undefined || (wrapper.children?.length ?? 0) > 0) {
+    return reject('unsupported', 'A wrapper cannot have content of its own');
+  }
+  const sorted = [...nodes].sort((a, b) => a.range.start - b.range.start);
+  const first = sorted[0]!;
+  const last = sorted.at(-1)!;
+  for (const node of sorted) {
+    const reason = node.editability.reason;
+    if (!node.editability.structure && reason !== 'root') {
+      return reject('locked', lockMessage(node, 'wrapped'));
+    }
+  }
+  if (sorted.length > 1) {
+    const parent = findParent(tree, first);
+    const slots = parent?.slots.map((s) => s.range.start) ?? [];
+    const positions = sorted.map((n) => slots.indexOf(n.range.start));
+    const together =
+      parent !== undefined &&
+      sorted.every((n) => n.editability.structure && findParent(tree, n) === parent) &&
+      positions.every((p, i) => p !== -1 && (i === 0 || p === positions[i - 1]! + 1));
+    if (!together) {
+      return reject(
+        'unsupported',
+        'Only elements that sit next to each other can be wrapped together',
+      );
+    }
+  }
+
+  const { code } = tree;
+  const eol = eolOf(code);
+  const inner = code.slice(first.range.start, last.range.end);
+  // printNewNode gives "<div … />" for an empty element; the opening tag is that minus " />".
+  const open = printNewNode(wrapper, '', '', eol).replace(/ \/>$/, '>');
+  const close = `</${wrapper.tag}>`;
+  let text: string;
+  if (startsLine(code, first.range.start)) {
+    const indent = indentAt(code, first.range.start);
+    const deeper = indent + indentUnit(code);
+    text = `${open}${eol}${deeper}${reindent(inner, indent, deeper)}${eol}${indent}${close}`;
+  } else {
+    text = open + inner + close;
+  }
+  return [{ start: first.range.start, end: last.range.end, text }, ...importSplices(tree, wrapper)];
 }
 
 /** The copy goes right after the original: on its own line if the original has one. */

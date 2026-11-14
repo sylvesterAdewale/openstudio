@@ -42,6 +42,7 @@ describe('op goldens', () => {
       'setProp',
       'remove',
       'duplicate',
+      'wrap',
       'insert',
       'move',
     ]) {

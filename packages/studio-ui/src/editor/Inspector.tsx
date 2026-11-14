@@ -1,6 +1,8 @@
 import type { LockReason } from '@openstudio/core';
 import { Lock, X } from 'lucide-react';
-import { useState } from 'react';
+import type { SourceExcerpt } from '@openstudio/engine';
+import { useEffect, useState } from 'react';
+import { api } from '../engine.js';
 import { effectKey, FRAME_PREFIX, FRAME_WIDTH, locate, useStudio, type Located } from '../store.js';
 import { cx, Section } from '../ui.js';
 import { EffectsSection } from './Effects.js';
@@ -73,8 +75,22 @@ function NodeInspector({ found, stableKey }: { found: Located; stableKey: string
         animation phase.
       </p>
 
+      <CodeSection id={node.id} version={file.contentHash} />
+
       {editability.structure && (
         <Section title="Element">
+          <button
+            type="button"
+            onClick={() =>
+              void run({
+                kind: 'wrap',
+                with: { tag: 'div', classes: ['flex', 'flex-col', 'gap-4'] },
+              })
+            }
+            className="h-7 rounded-control bg-control px-2 text-left font-medium text-fg-2 hover:bg-control-hover hover:text-fg"
+          >
+            Wrap in stack
+          </button>
           <button
             type="button"
             onClick={() => void run({ kind: 'duplicate' })}
@@ -242,6 +258,41 @@ function ClassesSection({ found }: { found: Located }) {
           Part of this class list is computed in code, so these classes may be overridden by props.
         </p>
       )}
+    </Section>
+  );
+}
+
+/** The exact source lines of the selection, so the file and line are never a guess. */
+function CodeSection({ id, version }: { id: string; version: string }) {
+  const [source, setSource] = useState<SourceExcerpt | null>(null);
+  useEffect(() => {
+    let current = true;
+    api
+      .source(id)
+      .then((next) => current && setSource(next))
+      .catch(() => current && setSource(null));
+    return () => {
+      current = false;
+    };
+  }, [id, version]);
+  if (!source) return null;
+  // Show the code flush left: drop the indentation every line shares.
+  const indent = Math.min(
+    ...source.lines.filter((l) => l.trim() !== '').map((l) => /^\s*/.exec(l)![0].length),
+  );
+  return (
+    <Section title="Code">
+      <p className="select-text truncate font-mono text-[11px] text-fg-3" title={source.file}>
+        {source.file}:{source.startLine}
+        {source.endLine > source.startLine ? `-${source.endLine}` : ''}
+      </p>
+      <pre
+        data-code
+        className="max-h-56 select-text overflow-auto rounded-control bg-control p-2 font-mono text-[11px] leading-relaxed text-fg-2"
+      >
+        {source.lines.map((l) => l.slice(Number.isFinite(indent) ? indent : 0)).join('\n')}
+        {source.truncated ? '\n…' : ''}
+      </pre>
     </Section>
   );
 }

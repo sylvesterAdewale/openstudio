@@ -28,6 +28,8 @@ export type NodeOp =
   | { kind: 'setClasses'; add: string[]; remove: string[]; breakpoint?: 'md' | 'lg' }
   | { kind: 'remove' }
   | { kind: 'duplicate' }
+  /** Puts a new element around the selection. */
+  | { kind: 'wrap'; with: NewNode }
   /** Adds a new element as the last child of the selection. */
   | { kind: 'insert'; node: NewNode };
 
@@ -62,6 +64,10 @@ type StudioState = {
   run(op: NodeOp): Promise<void>;
   /** Moves a node to `index` among the other children of `parentId`. */
   move(targetId: string, parentId: string, index: number): Promise<void>;
+  /** Sets the text of the element with this ID (inline editing on the canvas). */
+  editText(id: string, text: string): Promise<void>;
+  /** Creates `app/<path>/page.tsx` and opens it. */
+  createPage(path: string): Promise<boolean>;
   undo(): Promise<void>;
   redo(): Promise<void>;
   addEffect(key: string, trigger: Trigger): void;
@@ -306,8 +312,28 @@ export const useStudio = create<StudioState>((set, get) => {
       const op: EditOp =
         nodeOp.kind === 'insert'
           ? { kind: 'insert', parent: target, index: found.node.slots, node: nodeOp.node }
-          : { ...nodeOp, target };
+          : nodeOp.kind === 'wrap'
+            ? { kind: 'wrap', targets: [target], with: nodeOp.with }
+            : { ...nodeOp, target };
       await settle(await connection.send({ type: 'op', op }), target);
+    },
+
+    editText: async (id, text) => {
+      await get().select(id);
+      if (get().selection?.id === id) await get().run({ kind: 'setText', text });
+    },
+
+    createPage: async (input) => {
+      if (!connection) return false;
+      const path = '/' + input.trim().replace(/^\/+|\/+$/g, '');
+      const reply = await connection.send({ type: 'op', op: { kind: 'createRoute', path } });
+      if (reply.type === 'rejected') {
+        notify(reply.message);
+        return false;
+      }
+      set({ routes: await api.routes() });
+      await get().openRoute(path);
+      return true;
     },
 
     move: async (targetId, parentId, index) => {

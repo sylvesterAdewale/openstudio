@@ -155,7 +155,7 @@ export function Canvas() {
     doc.addEventListener(
       'pointermove',
       (e) => {
-        if (!press) return;
+        if (!press || editing) return;
         if (!drag) {
           if (Math.hypot(e.clientX - press.x, e.clientY - press.y) < 5) return;
           const what = draggableAt(press.target);
@@ -186,12 +186,55 @@ export function Canvas() {
     };
     doc.addEventListener('pointerup', finish(true), true);
     doc.addEventListener('pointerleave', finish(false));
+    // Double-click edits plain text in place, in the page itself.
+    let editing: HTMLElement | null = null;
+    const startEditing = async (target: EventTarget | null) => {
+      const el = (target as Element | null)?.closest?.('[data-os]') as HTMLElement | null;
+      const id = idOf(el);
+      if (!el || !id) return;
+      const state = useStudio.getState();
+      await state.select(id);
+      const node = locate(useStudio.getState().files, id)?.node;
+      if (!node?.editability.text) {
+        return state.say(
+          'Only plain text can be edited here. Edit this element in your code editor',
+        );
+      }
+      const original = el.textContent ?? '';
+      const finish = (commit: boolean) => {
+        if (editing !== el) return;
+        editing = null;
+        el.removeAttribute('contenteditable');
+        const text = (el.textContent ?? '').trim();
+        // Put the page back as React rendered it; the real change arrives through HMR.
+        el.textContent = original;
+        if (commit && text !== original.trim()) void useStudio.getState().editText(id, text);
+      };
+      editing = el;
+      el.setAttribute('contenteditable', 'plaintext-only');
+      el.focus();
+      doc.getSelection()?.selectAllChildren(el);
+      el.addEventListener('blur', () => finish(true), { once: true });
+      el.addEventListener('keydown', (e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          finish(true);
+        } else if (e.key === 'Escape') {
+          finish(false);
+        }
+      });
+    };
+
     for (const type of ['click', 'mousedown', 'pointerdown', 'submit', 'dblclick'] as const) {
       doc.addEventListener(
         type,
         (e) => {
+          // While text is being edited, clicks inside it place the caret as usual.
+          if (editing && editing.contains(e.target as Node)) return;
           e.preventDefault();
           e.stopPropagation();
+          if (type === 'dblclick') return void startEditing(e.target);
           if (type !== 'click') return;
           // The click that ends a drag is not a selection.
           if (suppressClick) {
@@ -216,7 +259,10 @@ export function Canvas() {
       },
       { passive: false, capture: true },
     );
-    doc.addEventListener('keydown', (e) => window.dispatchEvent(new KeyboardEvent('keydown', e)));
+    doc.addEventListener('keydown', (e) => {
+      // Typing in an inline edit must not reach the studio's shortcuts (Delete, Ctrl+Z…).
+      if (!editing) window.dispatchEvent(new KeyboardEvent('keydown', e));
+    });
   };
 
   return (
