@@ -18,7 +18,10 @@
     "test:browser": "turbo run build --filter=@openstudio/next && node packages/adapter-next/scripts/check-browser.mjs",
     "test:engine": "turbo run build && node packages/engine/scripts/check-engine.mjs",
     "test:studio": "turbo run build && node packages/engine/scripts/check-studio.mjs",
-    "dev:ui": "turbo run dev --filter=@openstudio/studio-ui"
+    "dev:ui": "turbo run dev --filter=@openstudio/studio-ui",
+    "test:perf": "turbo run build && node packages/engine/scripts/check-perf.mjs",
+    "dogfood": "turbo run build && node packages/engine/scripts/dogfood.mjs",
+    "test:soak": "turbo run build && node packages/engine/scripts/check-soak.mjs"
   },
   "devDependencies": {
     "@changesets/cli": "^3.0.3",

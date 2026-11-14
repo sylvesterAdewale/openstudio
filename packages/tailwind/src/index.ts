@@ -305,3 +305,19 @@ export function planChange(
   const survivors = new Set(twMerge([...tokens, token].join(' ')).split(/\s+/));
   return { add: [token], remove: tokens.filter((t) => !survivors.has(t)) };
 }
+
+/**
+ * The class change for adding raw classes: the new ones are appended, and any existing
+ * class they override is removed, so `py-24` replaces `py-16` instead of sitting next to
+ * it. Classes already present are left where they are.
+ */
+export function planAdd(tokens: readonly string[], adding: readonly string[]): ClassChange {
+  const add = [...new Set(adding)].filter((t) => !tokens.includes(t));
+  if (add.length === 0) return { add: [], remove: [] };
+  const survivors = new Set(twMerge([...tokens, ...add].join(' ')).split(/\s+/));
+  return {
+    // Two new classes that override each other: only the last one is worth writing.
+    add: add.filter((t) => survivors.has(t)),
+    remove: tokens.filter((t) => !survivors.has(t)),
+  };
+}

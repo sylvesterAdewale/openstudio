@@ -1,1 +1,8 @@
-@import 'tailwindcss';
+/*
+ * Tailwind looks for class names in these folders only. Without this it scans from the
+ * repository root, and because this app lives inside the OpenStudio monorepo that made
+ * every hot reload take about 3 seconds instead of 0.2.
+ */
+@import 'tailwindcss' source(none);
+@source '../app';
+@source '../components';

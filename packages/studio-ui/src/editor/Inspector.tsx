@@ -6,6 +6,7 @@ import { api } from '../engine.js';
 import { effectKey, FRAME_PREFIX, FRAME_WIDTH, locate, useStudio, type Located } from '../store.js';
 import { cx, Section } from '../ui.js';
 import { EffectsSection } from './Effects.js';
+import { planAdd } from '@openstudio/tailwind';
 import { StyleSections } from './Style.js';
 
 const LOCK_COPY: Record<LockReason, string> = {
@@ -233,19 +234,15 @@ function ClassesSection({ found }: { found: Located }) {
         placeholder={prefix ? `Add classes at ${prefix}:…` : 'Add classes…'}
         mono
         onCommit={(value) => {
-          const tokens = value.split(/\s+/).filter(Boolean);
-          // A token typed with its own breakpoint is written exactly as typed.
-          const explicit = tokens.filter((t) => breakpointOf(t) !== undefined);
-          const plain = tokens.filter((t) => breakpointOf(t) === undefined);
-          if (explicit.length > 0) void run({ kind: 'setClasses', add: explicit, remove: [] });
-          if (plain.length > 0) {
-            void run({
-              kind: 'setClasses',
-              add: plain,
-              remove: [],
-              ...(prefix ? { breakpoint: prefix } : {}),
-            });
-          }
+          // Typed classes go to the active frame's breakpoint; a class typed with its own
+          // breakpoint is kept as typed. One op, so one undo takes the whole entry back.
+          const typed = value.split(/\s+/).filter(Boolean);
+          const full = typed.map((t) =>
+            prefix && breakpointOf(t) === undefined ? `${prefix}:${t}` : t,
+          );
+          const change = planAdd(node.classes ?? [], full);
+          if (change.add.length + change.remove.length > 0)
+            void run({ kind: 'setClasses', ...change });
         }}
       />
       <p className="text-fg-3">

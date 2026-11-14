@@ -126,7 +126,7 @@ try {
   check(
     'Tablet writes md:, Desktop writes lg:, an explicit prefix is kept as typed',
     readFileSync(pageFile, 'utf8') ===
-      original.replace(before, 'md:grid-cols-3 os-ui-probe md:os-tab xl:os-explicit lg:os-desk"'),
+      original.replace(before, 'md:grid-cols-3 os-ui-probe md:os-tab lg:os-desk xl:os-explicit"'),
     readFileSync(pageFile, 'utf8').match(/md:grid-cols-3[^"]*/)?.[0],
   );
 

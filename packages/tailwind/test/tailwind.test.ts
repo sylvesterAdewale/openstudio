@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseToken, planChange, PROPERTIES, readStyle } from '../src/index.js';
+import { parseToken, planAdd, planChange, PROPERTIES, readStyle } from '../src/index.js';
 
 describe('parseToken', () => {
   it('splits variants from the utility', () => {
@@ -145,6 +145,37 @@ describe('planChange', () => {
     expect(planChange(['bg-white', 'hover:bg-zinc-100'], 'fill', 'zinc-50', undefined)).toEqual({
       add: ['bg-zinc-50'],
       remove: ['bg-white'],
+    });
+  });
+});
+
+describe('planAdd', () => {
+  // Regression: building the dogfood page left `py-16 … py-24` on the hero section, because
+  // typing classes into "Add classes" never removed what they overrode.
+  it('removes the classes that the new ones override', () => {
+    expect(planAdd(['px-6', 'py-16'], ['flex', 'py-24', 'text-center'])).toEqual({
+      add: ['flex', 'py-24', 'text-center'],
+      remove: ['py-16'],
+    });
+  });
+
+  it('respects breakpoints and leaves unrelated classes alone', () => {
+    expect(planAdd(['py-16', 'md:py-20'], ['md:py-24'])).toEqual({
+      add: ['md:py-24'],
+      remove: ['md:py-20'],
+    });
+    expect(planAdd(['py-16'], ['lg:py-24'])).toEqual({ add: ['lg:py-24'], remove: [] });
+  });
+
+  it('skips classes that are already there, and keeps only the last of two rivals', () => {
+    expect(planAdd(['flex', 'gap-4'], ['flex'])).toEqual({ add: [], remove: [] });
+    expect(planAdd(['flex'], ['p-2', 'p-4'])).toEqual({ add: ['p-4'], remove: [] });
+  });
+
+  it('keeps unknown classes, which Tailwind cannot judge', () => {
+    expect(planAdd(['os-a'], ['os-b', 'custom-thing'])).toEqual({
+      add: ['os-b', 'custom-thing'],
+      remove: [],
     });
   });
 });
