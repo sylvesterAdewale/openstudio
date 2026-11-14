@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { effectKey, FRAME_PREFIX, FRAME_WIDTH, locate, useStudio, type Located } from '../store.js';
 import { cx, Section } from '../ui.js';
 import { EffectsSection } from './Effects.js';
+import { StyleSections } from './Style.js';
 
 const LOCK_COPY: Record<LockReason, string> = {
   root: 'Root element of this component. Style and animate it freely; it cannot be removed or moved. To take it off a page, remove the component where it is used.',
@@ -63,6 +64,7 @@ function NodeInspector({ found, stableKey }: { found: Located; stableKey: string
 
       {editability.text && <TextSection />}
 
+      {node.classes !== null && editability.classes && <StyleSections found={found} />}
       <ClassesSection found={found} />
 
       <EffectsSection nodeId={stableKey} />
@@ -183,7 +185,7 @@ function ClassesSection({ found }: { found: Located }) {
     );
   }
   return (
-    <Section title="Classes">
+    <Section title="All classes">
       {node.classes.length > 0 && (
         <ul className="flex flex-wrap gap-1">
           {node.classes.map((token, i) => (

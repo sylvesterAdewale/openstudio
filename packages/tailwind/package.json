@@ -1,0 +1,25 @@
+{
+  "name": "@openstudio/tailwind",
+  "version": "0.0.0",
+  "description": "Reads Tailwind class lists into style properties per breakpoint, and plans minimal class changes.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "tailwind-merge": "^3.7.0"
+  }
+}

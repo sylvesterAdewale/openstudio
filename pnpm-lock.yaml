@@ -148,6 +148,9 @@ importers:
       '@openstudio/next':
         specifier: workspace:*
         version: link:../adapter-next
+      '@openstudio/tailwind':
+        specifier: workspace:*
+        version: link:../tailwind
       lucide-react:
         specifier: ^1.72.0
         version: 1.72.0(@types/react@19.3.0)(react@19.3.1)
@@ -185,6 +188,12 @@ importers:
       vitest:
         specifier: ^5.1.0
         version: 5.1.0(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(jiti@2.7.0)(yaml@2.9.1))
+
+  packages/tailwind:
+    dependencies:
+      tailwind-merge:
+        specifier: ^3.7.0
+        version: 3.7.0
 
 packages:
 
@@ -1303,6 +1312,9 @@ packages:
       babel-plugin-macros:
         optional: true
 
+  tailwind-merge@3.7.0:
+    resolution: {integrity: sha512-XPPUyAc+cvspz3lHTcR/QgPfW2A0lv/xQNIjX3HGhLR+Nq2lHaLq5MtTesHn8GUr3W3DguT2KT5x3NVgRtYwmA==}
+
   tailwindcss@4.3.5:
     resolution: {integrity: sha512-FcQk9BuffmEHJP2G0XmB2SplU1aLTI7j07Kunk+U74Ny+XiWOtzXz9aujFZ/avntw1e2cOv/3PkgzflQ7gX2vQ==}
 
@@ -2347,6 +2359,8 @@ snapshots:
     dependencies:
       client-only: 0.0.1
       react: 19.3.1
+
+  tailwind-merge@3.7.0: {}
 
   tailwindcss@4.3.5: {}
 

@@ -7,9 +7,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { startEngine } from '../dist/index.js';
+import { prepareFixture } from '../../../scripts/fixture.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '../../../examples/fixture-next');
+// A private copy: never the real example app, which may be open in a dev session.
+const root = prepareFixture('studio');
 const studioDir = path.resolve(here, '../../studio-ui/dist');
 const pageFile = path.join(root, 'app/page.tsx');
 const original = readFileSync(pageFile, 'utf8');
@@ -86,10 +88,23 @@ try {
     await page.getByLabel('Add classes').press('Enter');
   };
   const before = 'md:grid-cols-3"';
+  const firstEdit = Date.now();
   await addClass('Phone · 390', 'os-ui-probe');
-  await desktop.locator('section.os-ui-probe').waitFor({ timeout: 15000 });
-  await phone.locator('section.os-ui-probe').waitFor({ timeout: 15000 });
-  check('the edit reaches every frame', true);
+  const written = await fileBecomes(original.replace(before, 'md:grid-cols-3 os-ui-probe"'));
+  const wroteAfter = Date.now() - firstEdit;
+  // The first edit after a cold start pays for the dev server's first recompile.
+  const reached = await Promise.all([
+    desktop.locator('section.os-ui-probe').waitFor({ timeout: 90000 }),
+    phone.locator('section.os-ui-probe').waitFor({ timeout: 90000 }),
+  ]).then(
+    () => true,
+    () => false,
+  );
+  check(
+    'the edit reaches every frame',
+    written && reached,
+    `file written after ${wroteAfter} ms, frames updated after ${Date.now() - firstEdit} ms`,
+  );
   check(
     'Phone frame writes an unprefixed base class, and nothing else changes',
     readFileSync(pageFile, 'utf8') === original.replace(before, 'md:grid-cols-3 os-ui-probe"'),
@@ -189,6 +204,75 @@ try {
     (await row('main').count()) === 0 && (await rootRow.count()) === 1,
   );
 
+  console.log('Style inspector');
+  await row('section').click();
+  const frameButton = (name) => page.getByRole('button', { name });
+  const gap = page.getByLabel('Gap', { exact: true });
+  const was = 'grid gap-4 md:grid-cols-3';
+  const classesAre = (list) => fileBecomes(original.replace(was, list));
+
+  await frameButton('Phone · 390').click();
+  check(
+    'controls show what the classes mean',
+    (await gap.inputValue()) === '4' && (await page.getByLabel('Display').inputValue()) === 'grid',
+  );
+  await gap.selectOption('8');
+  check(
+    'Phone: changing Gap replaces the base class',
+    await classesAre('grid md:grid-cols-3 gap-8'),
+  );
+
+  await frameButton('Tablet · 768').click();
+  check(
+    'Tablet shows the inherited base value',
+    (await gap.inputValue()) === '8' && (await page.getByText('from base').count()) >= 1,
+  );
+  await gap.selectOption('2');
+  check(
+    'Tablet: changing Gap adds an md: class and keeps the base',
+    await classesAre('grid md:grid-cols-3 gap-8 md:gap-2'),
+  );
+
+  await page.getByLabel('Fill').fill('zinc-50');
+  await page.getByLabel('Fill').press('Enter');
+  check(
+    'a colour is written as a class at the active breakpoint',
+    await classesAre('grid md:grid-cols-3 gap-8 md:gap-2 md:bg-zinc-50'),
+  );
+
+  const gapOf = (title) =>
+    page.evaluate((t) => {
+      const el = document
+        .querySelector('iframe[title="' + t + '"]')
+        ?.contentDocument?.querySelector('section.grid');
+      return el ? getComputedStyle(el).rowGap : null;
+    }, title);
+  let gaps = '';
+  for (let i = 0; i < 150; i++) {
+    gaps = (await gapOf('Phone preview')) + ' / ' + (await gapOf('Desktop preview'));
+    if (gaps === '32px / 8px') break;
+    await page.waitForTimeout(100);
+  }
+  check('the frames really differ: 32px on Phone, 8px from Tablet up', gaps === '32px / 8px', gaps);
+
+  await page.getByLabel('Fill').fill('not a colour');
+  await page.getByLabel('Fill').press('Enter');
+  await page.getByText('is not a Tailwind colour').waitFor({ timeout: 5000 });
+  check(
+    'an invalid colour is refused, not written',
+    readFileSync(pageFile, 'utf8').includes('md:bg-zinc-50"'),
+  );
+
+  await page.locator('[data-canvas]').click({ position: { x: 5, y: 5 } });
+  for (let i = 0; i < 3; i++) {
+    const beforeUndo = readFileSync(pageFile, 'utf8');
+    await page.keyboard.press('Control+z');
+    for (let t = 0; t < 50 && readFileSync(pageFile, 'utf8') === beforeUndo; t++)
+      await page.waitForTimeout(100);
+  }
+  check('three undos restore the file byte for byte', await fileBecomes(original));
+  await frameButton('Desktop · 1440').click();
+
   console.log('Duplicate');
   await row('Counter').click();
   await page.getByRole('button', { name: 'Duplicate' }).click();
@@ -207,6 +291,16 @@ try {
   await undoFromCanvas();
   await page.waitForTimeout(600);
   check('undo removes the copy', readFileSync(pageFile, 'utf8') === original);
+
+  await page.waitForFunction(
+    () =>
+      document
+        .querySelector('iframe[title="Desktop preview"]')
+        ?.contentDocument?.querySelectorAll('main > button[data-os]').length === 1,
+    null,
+    { timeout: 15000 },
+  );
+  await page.waitForTimeout(500);
 
   console.log('Drag on the canvas');
   const dragOnCanvas = async (from, to) => {

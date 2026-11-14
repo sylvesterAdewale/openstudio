@@ -7,3 +7,4 @@ docs
 .next
 next-env.d.ts
 corpus
+.tmp-check

@@ -10,11 +10,10 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { allNodes, fileIdFor, parseSource } from '../dist/index.js';
+import { prepareFixture } from '../../../scripts/fixture.mjs';
 
-const app = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  '../../../examples/fixture-next',
-);
+// A private copy: never the real example app, which may be open in a dev session.
+const app = prepareFixture('loader');
 const nextBin = createRequire(path.join(app, 'package.json')).resolve('next/dist/bin/next');
 const html = path.join(app, '.next/server/app/index.html');
 

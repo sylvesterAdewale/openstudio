@@ -11,11 +11,10 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { buildInstanceIndex, fileIdFor, parseSource } from '../dist/index.js';
 import { resolveDom, resolveStaticInstance } from '../dist/resolve-dom.js';
+import { prepareFixture } from '../../../scripts/fixture.mjs';
 
-const app = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  '../../../examples/fixture-next',
-);
+// A private copy: never the real example app, which may be open in a dev session.
+const app = prepareFixture('browser');
 const require = createRequire(path.join(app, 'package.json'));
 const nextBin = require.resolve('next/dist/bin/next');
 const motionBundle = path.join(

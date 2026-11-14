@@ -12,9 +12,11 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { WebSocket } from 'ws';
 import { startEngine } from '../dist/index.js';
+import { prepareFixture } from '../../../scripts/fixture.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '../../../examples/fixture-next');
+// A private copy: never the real example app, which may be open in a dev session.
+const root = prepareFixture('engine');
 const studioDir = path.resolve(here, '../../studio-ui/dist');
 const pageFile = path.join(root, 'app/page.tsx');
 const original = readFileSync(pageFile, 'utf8');

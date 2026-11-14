@@ -44,5 +44,6 @@ Thumbs.db
 .idea/
 
 # --- Test output ---
+.tmp-check/
 test-results/
 playwright-report/
