@@ -26,3 +26,4 @@ jobs:
       - run: pnpm build
       - run: pnpm test:loader
       - run: pnpm test:browser
+      - run: pnpm test:engine

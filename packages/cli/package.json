@@ -1,0 +1,24 @@
+{
+  "name": "openstudio",
+  "version": "0.0.0",
+  "description": "A local-first visual editor for real Next.js code.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "openstudio": "./dist/index.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@openstudio/engine": "workspace:*",
+    "@openstudio/studio-ui": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6"
+  }
+}

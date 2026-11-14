@@ -1,0 +1,31 @@
+{
+  "name": "@openstudio/engine",
+  "version": "0.0.0",
+  "description": "OpenStudio's local server: runs the app's dev server, proxies it, applies edit ops and watches files.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@openstudio/core": "workspace:*",
+    "@openstudio/next": "workspace:*",
+    "chokidar": "^6.0.0",
+    "ws": "^8.23.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "@types/ws": "^8.18.2"
+  }
+}

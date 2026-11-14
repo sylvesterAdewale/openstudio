@@ -1,0 +1,284 @@
+import { readdir, readFile } from 'node:fs/promises';
+import path from 'node:path';
+import {
+  isRejection,
+  mapOffset,
+  reject,
+  type EditOp,
+  type Editability,
+  type NodeRef,
+  type Rejection,
+  type Route,
+  type ServerMessage,
+  type Splice,
+} from '@openstudio/core';
+import {
+  applyOp,
+  buildInstanceIndex,
+  commitSplices,
+  fileIdFor,
+  findByPath,
+  findByStart,
+  hashContent,
+  parseSource,
+  type InstanceIndex,
+  type NextNode,
+  type NextSourceTree,
+} from '@openstudio/next';
+
+const SKIP_DIRS = new Set(['node_modules', 'dist', 'build', 'out', 'coverage']);
+const SOURCE = /\.[jt]sx$/;
+
+export type OutlineNode = {
+  /** `<fileId>:<start>`, the ID the loader writes into the DOM. */
+  id: string;
+  name: string;
+  kind: NextNode['kind'];
+  jsxPath: number[];
+  editability: Editability;
+  children: OutlineNode[];
+};
+export type OutlineFile = {
+  file: string;
+  fileId: string;
+  contentHash: string;
+  syntaxError?: string;
+  components: { name: string; roots: OutlineNode[] }[];
+};
+
+type Reply = Extract<ServerMessage, { type: 'applied' | 'rejected' }>;
+type HistoryEntry = { file: string; splices: Splice[]; hashBefore: string };
+
+/** True for files the engine parses and may edit. Always given forward-slash paths. */
+export function isSourceFile(relativePath: string): boolean {
+  const parts = relativePath.split('/');
+  return (
+    SOURCE.test(relativePath) &&
+    !parts.some((p) => SKIP_DIRS.has(p) || (p.startsWith('.') && p !== '.'))
+  );
+}
+
+/**
+ * The engine's view of one project: parsed files, the op executor and the undo log. Files
+ * on disk are the truth; the parsed trees are a cache that is dropped whenever a file's
+ * hash changes.
+ */
+export class Project {
+  private trees = new Map<string, NextSourceTree>();
+  private fileIds = new Map<string, string>();
+  /** Hashes the engine wrote itself, so the watcher can tell an echo from an outside edit. */
+  private ownWrites = new Map<string, string>();
+  private undoStack: HistoryEntry[] = [];
+  private redoStack: HistoryEntry[] = [];
+
+  constructor(readonly root: string) {}
+
+  /** Parses every source file. Call once at start-up. */
+  async scan(): Promise<void> {
+    const walk = async (dir: string): Promise<void> => {
+      for (const entry of await readdir(path.join(this.root, dir), { withFileTypes: true })) {
+        const rel = dir ? `${dir}/${entry.name}` : entry.name;
+        if (entry.isDirectory()) {
+          if (!SKIP_DIRS.has(entry.name) && !entry.name.startsWith('.')) await walk(rel);
+        } else if (isSourceFile(rel)) {
+          await this.load(rel);
+        }
+      }
+    };
+    await walk('');
+  }
+
+  files(): string[] {
+    return [...this.trees.keys()].sort();
+  }
+
+  private async load(file: string): Promise<NextSourceTree> {
+    const tree = parseSource(file, await readFile(path.join(this.root, file), 'utf8'));
+    this.trees.set(file, tree);
+    this.fileIds.set(tree.fileId, file);
+    return tree;
+  }
+
+  /** The tree for the file as it is on disk right now. */
+  private async fresh(file: string): Promise<NextSourceTree> {
+    const cached = this.trees.get(file);
+    const code = await readFile(path.join(this.root, file), 'utf8');
+    if (cached && cached.contentHash === hashContent(code)) return cached;
+    return this.load(file);
+  }
+
+  /**
+   * Called by the watcher. Returns what to broadcast, or `null` when the change is the
+   * engine's own write coming back, or the content did not actually change.
+   */
+  async onDiskChange(file: string): Promise<{ fileId: string; contentHash: string } | null> {
+    if (!isSourceFile(file)) return null;
+    let code: string;
+    try {
+      code = await readFile(path.join(this.root, file), 'utf8');
+    } catch {
+      this.trees.delete(file);
+      return { fileId: fileIdFor(file), contentHash: '' };
+    }
+    const hash = hashContent(code);
+    if (this.ownWrites.get(file) === hash) return null;
+    if (this.trees.get(file)?.contentHash === hash) return null;
+    const tree = await this.load(file);
+    return { fileId: tree.fileId, contentHash: tree.contentHash };
+  }
+
+  async applyOp(id: string, op: EditOp): Promise<Reply> {
+    const ref = 'target' in op ? op.target : 'parent' in op ? op.parent : undefined;
+    if (!ref)
+      return this.rejected(id, reject('unsupported', `The "${op.kind}" op is not implemented yet`));
+    const file = this.fileIds.get(ref.fileId);
+    if (!file) return this.rejected(id, reject('stale-target', 'Unknown file, select again'));
+
+    const tree = await this.fresh(file);
+    const splices = applyOp(tree, op);
+    if (isRejection(splices)) return this.rejected(id, splices);
+
+    // A stale ref's offset belongs to an older version of the file. Find where its node is
+    // in the version the op was computed against, so the re-map below starts from there.
+    const located = refsOf(op).flatMap((ref) => {
+      const exact = ref.contentHash === tree.contentHash ? findByStart(tree, ref.start) : undefined;
+      const node = exact ?? findByPath(tree, ref.jsxPath);
+      return node ? [{ ref, start: node.range.start }] : [];
+    });
+    const reply = await this.write(id, file, tree.contentHash, splices, located);
+    if (reply.type === 'applied' && splices.length > 0) {
+      this.undoStack.push({ file, splices: this.lastInverse!, hashBefore: reply.contentHash });
+      this.redoStack = [];
+    }
+    return reply;
+  }
+
+  undo(id: string): Promise<Reply> {
+    return this.replay(id, this.undoStack, this.redoStack, 'Nothing to undo');
+  }
+
+  redo(id: string): Promise<Reply> {
+    return this.replay(id, this.redoStack, this.undoStack, 'Nothing to redo');
+  }
+
+  /**
+   * Applies the top entry of `from` and pushes its inverse onto `to`. If the file is not
+   * exactly as that entry left it, nothing is written and the entry stays where it is.
+   */
+  private async replay(id: string, from: HistoryEntry[], to: HistoryEntry[], empty: string) {
+    const entry = from.at(-1);
+    if (!entry) return this.rejected(id, reject('unsupported', empty));
+    const reply = await this.write(id, entry.file, entry.hashBefore, entry.splices, []);
+    if (reply.type === 'rejected') {
+      return reply.reason === 'stale-target'
+        ? { ...reply, message: 'This file changed outside OpenStudio' }
+        : reply;
+    }
+    from.pop();
+    to.push({ file: entry.file, splices: this.lastInverse!, hashBefore: reply.contentHash });
+    return reply;
+  }
+
+  private lastInverse: Splice[] | undefined;
+
+  private async write(
+    id: string,
+    file: string,
+    expectedHash: string,
+    splices: Splice[],
+    refs: { ref: NodeRef; start: number }[],
+  ): Promise<Reply> {
+    const done = await commitSplices(this.root, file, expectedHash, splices);
+    if (isRejection(done)) return this.rejected(id, done);
+    this.lastInverse = done.inverse;
+    this.ownWrites.set(file, done.contentHash);
+    const tree = parseSource(file, done.code);
+    this.trees.set(file, tree);
+
+    // Offsets moved, so the DOM IDs of touched nodes changed. Tell the UI what became what.
+    const remapped = refs.flatMap(({ ref: from, start }) => {
+      const node = findByStart(tree, mapOffset(start, splices));
+      if (!node) return [];
+      const to: NodeRef = {
+        fileId: tree.fileId,
+        start: node.range.start,
+        jsxPath: node.jsxPath,
+        contentHash: tree.contentHash,
+      };
+      return [{ from, to }];
+    });
+    return { type: 'applied', id, fileId: tree.fileId, contentHash: tree.contentHash, remapped };
+  }
+
+  private rejected(id: string, r: Rejection): Reply {
+    return { type: 'rejected', id, reason: r.reason, message: r.message };
+  }
+
+  /** App Router routes, from `app/**​/page.tsx` (or `src/app`). */
+  routes(): Route[] {
+    const files = this.files();
+    const routes: Route[] = [];
+    for (const file of files) {
+      const match = /^((?:src\/)?app)\/(?:(.*)\/)?page\.[jt]sx$/.exec(file);
+      if (!match) continue;
+      const appDir = match[1]!;
+      const segments = (match[2] ?? '').split('/').filter(Boolean);
+      if (segments.some((s) => s.startsWith('@') || s.startsWith('_'))) continue;
+      // Route groups "(marketing)" organise files without appearing in the URL.
+      const visible = segments.filter((s) => !/^\(.*\)$/.test(s));
+      const layouts: string[] = [];
+      for (let depth = 0; depth <= segments.length; depth++) {
+        const dir = [appDir, ...segments.slice(0, depth)].join('/');
+        const layout = files.find((f) => new RegExp(`^${escape(dir)}/layout\\.[jt]sx$`).test(f));
+        if (layout) layouts.push(layout);
+      }
+      routes.push({
+        path: `/${visible.join('/')}`,
+        file,
+        layouts,
+        params: visible.flatMap((s) => /^\[+\.{0,3}(.+?)\]+$/.exec(s)?.[1] ?? []),
+      });
+    }
+    return routes.sort((a, b) => a.path.localeCompare(b.path));
+  }
+
+  /** The layout chain and page of a route as trees the layers panel can show. */
+  async outline(routePath: string): Promise<OutlineFile[] | undefined> {
+    const route = this.routes().find((r) => r.path === routePath);
+    if (!route) return undefined;
+    const out: OutlineFile[] = [];
+    for (const file of [...route.layouts, route.file]) {
+      const tree = await this.fresh(file);
+      const toOutline = (node: NextNode): OutlineNode => ({
+        id: `${tree.fileId}:${node.range.start}`,
+        name: node.name,
+        kind: node.kind,
+        jsxPath: node.jsxPath,
+        editability: node.editability,
+        children: node.children.map(toOutline),
+      });
+      out.push({
+        file,
+        fileId: tree.fileId,
+        contentHash: tree.contentHash,
+        ...(tree.syntaxError ? { syntaxError: tree.syntaxError } : {}),
+        components: tree.components.map((c) => ({ name: c.name, roots: c.roots.map(toOutline) })),
+      });
+    }
+    return out;
+  }
+
+  instanceIndex(): InstanceIndex {
+    return buildInstanceIndex([...this.trees.values()]);
+  }
+}
+
+const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+function refsOf(op: EditOp): NodeRef[] {
+  const refs: NodeRef[] = [];
+  if ('target' in op) refs.push(op.target);
+  if ('parent' in op) refs.push(op.parent);
+  if ('targets' in op) refs.push(...op.targets);
+  return refs;
+}
