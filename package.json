@@ -16,7 +16,8 @@
     "format:check": "prettier --check .",
     "test:loader": "turbo run build --filter=@openstudio/next && node packages/adapter-next/scripts/check-loader.mjs",
     "test:browser": "turbo run build --filter=@openstudio/next && node packages/adapter-next/scripts/check-browser.mjs",
-    "test:engine": "turbo run build && node packages/engine/scripts/check-engine.mjs"
+    "test:engine": "turbo run build && node packages/engine/scripts/check-engine.mjs",
+    "test:studio": "turbo run build && node packages/engine/scripts/check-studio.mjs"
   },
   "devDependencies": {
     "@changesets/cli": "^3.0.3",

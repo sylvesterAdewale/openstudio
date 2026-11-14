@@ -36,6 +36,8 @@ export type OutlineNode = {
   kind: NextNode['kind'];
   jsxPath: number[];
   editability: Editability;
+  /** Classes written as literals in source, in order. `null` when none can be edited. */
+  classes: string[] | null;
   children: OutlineNode[];
 };
 export type OutlineFile = {
@@ -247,25 +249,41 @@ export class Project {
     const route = this.routes().find((r) => r.path === routePath);
     if (!route) return undefined;
     const out: OutlineFile[] = [];
-    for (const file of [...route.layouts, route.file]) {
-      const tree = await this.fresh(file);
-      const toOutline = (node: NextNode): OutlineNode => ({
-        id: `${tree.fileId}:${node.range.start}`,
-        name: node.name,
-        kind: node.kind,
-        jsxPath: node.jsxPath,
-        editability: node.editability,
-        children: node.children.map(toOutline),
-      });
-      out.push({
-        file,
-        fileId: tree.fileId,
-        contentHash: tree.contentHash,
-        ...(tree.syntaxError ? { syntaxError: tree.syntaxError } : {}),
-        components: tree.components.map((c) => ({ name: c.name, roots: c.roots.map(toOutline) })),
-      });
-    }
+    for (const file of [...route.layouts, route.file]) out.push(await this.outlineOf(file));
     return out;
+  }
+
+  /**
+   * The outline of any one file, by its ID. A click on the canvas can land in a component
+   * file that is not part of the route's layout chain.
+   */
+  async outlineFile(fileId: string): Promise<OutlineFile | undefined> {
+    const file = this.fileIds.get(fileId);
+    return file ? this.outlineOf(file) : undefined;
+  }
+
+  private async outlineOf(file: string): Promise<OutlineFile> {
+    const tree = await this.fresh(file);
+    const toOutline = (node: NextNode): OutlineNode => ({
+      id: `${tree.fileId}:${node.range.start}`,
+      name: node.name,
+      kind: node.kind,
+      jsxPath: node.jsxPath,
+      editability: node.editability,
+      classes: node.classSegments
+        ? node.classSegments.flatMap((r) =>
+            tree.code.slice(r.start, r.end).split(/\s+/).filter(Boolean),
+          )
+        : null,
+      children: node.children.map(toOutline),
+    });
+    return {
+      file,
+      fileId: tree.fileId,
+      contentHash: tree.contentHash,
+      ...(tree.syntaxError ? { syntaxError: tree.syntaxError } : {}),
+      components: tree.components.map((c) => ({ name: c.name, roots: c.roots.map(toOutline) })),
+    };
   }
 
   instanceIndex(): InstanceIndex {

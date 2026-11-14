@@ -2,36 +2,107 @@ import {
   BUILT_IN_PRESETS,
   canCombineTriggers,
   type Animation,
+  type EditOp,
+  type NodeRef,
+  type Route,
   type Transition,
   type Trigger,
 } from '@openstudio/core';
+import type { OutlineFile, OutlineNode } from '@openstudio/engine';
 import { create } from 'zustand';
-import { INITIAL_EFFECTS } from './mock/project.js';
+import type { View } from './canvas/coords.js';
+import { api, connect, hasToken, type Connection } from './engine.js';
 
 export type Breakpoint = 'desktop' | 'tablet' | 'phone';
 export type LeftTab = 'pages' | 'layers' | 'assets';
+export type Status = 'offline' | 'connecting' | 'connected' | 'disconnected';
+
+/** A selected node. `file` + `jsxPath` survive edits; `id` does not, so both are kept. */
+export type Selection = { id: string; file: string; jsxPath: number[] };
+
+/** Ops as the UI writes them: the store fills in the target ref. */
+export type NodeOp =
+  | { kind: 'setText'; text: string }
+  | { kind: 'setClasses'; add: string[]; remove: string[] }
+  | { kind: 'remove' };
 
 type StudioState = {
+  status: Status;
+  routes: Route[];
   /** Open route path, or `null` while on the dashboard. */
   route: string | null;
-  selectedId: string | null;
+  /** The route's layout chain and page, then any other file a selection landed in. */
+  files: OutlineFile[];
+  selection: Selection | null;
+  hoverId: string | null;
   leftTab: LeftTab;
   breakpoint: Breakpoint;
-  zoom: number;
-  /** In-memory only until the engine can write `setAnimation` ops. */
+  view: View;
+  /** Short message for the user, e.g. why an op was refused. */
+  notice: string | null;
+  /** In memory only until Phase 2 writes `setAnimation`. Keyed by file and path. */
   effects: Record<string, Animation[]>;
 
-  openRoute(path: string): void;
+  init(): void;
+  openRoute(path: string): Promise<void>;
   closeRoute(): void;
-  select(id: string | null): void;
+  select(id: string | null): Promise<void>;
+  setHover(id: string | null): void;
   setLeftTab(tab: LeftTab): void;
   setBreakpoint(bp: Breakpoint): void;
-  setZoom(zoom: number): void;
-  addEffect(nodeId: string, trigger: Trigger): void;
-  applyPreset(nodeId: string, index: number, presetId: string): void;
-  setTransition(nodeId: string, index: number, transition: Transition): void;
-  removeEffect(nodeId: string, index: number): void;
+  setView(view: View): void;
+  run(op: NodeOp): Promise<void>;
+  undo(): Promise<void>;
+  redo(): Promise<void>;
+  addEffect(key: string, trigger: Trigger): void;
+  applyPreset(key: string, index: number, presetId: string): void;
+  setTransition(key: string, index: number, transition: Transition): void;
+  removeEffect(key: string, index: number): void;
 };
+
+export type Located = { node: OutlineNode; file: OutlineFile; parent: OutlineNode | null };
+
+/** Finds a node in the loaded outlines by DOM ID. */
+export function locate(files: readonly OutlineFile[], id: string): Located | undefined {
+  for (const file of files) {
+    const walk = (node: OutlineNode, parent: OutlineNode | null): Located | undefined => {
+      if (node.id === id) return { node, file, parent };
+      for (const child of node.children) {
+        const found = walk(child, node);
+        if (found) return found;
+      }
+      return undefined;
+    };
+    for (const component of file.components) {
+      for (const root of component.roots) {
+        const found = walk(root, null);
+        if (found) return found;
+      }
+    }
+  }
+  return undefined;
+}
+
+/** Finds a node by file and path; if it is gone, the nearest surviving ancestor. */
+function locateByPath(files: readonly OutlineFile[], file: string, jsxPath: number[]) {
+  const outline = files.find((f) => f.file === file);
+  if (!outline) return undefined;
+  const all: OutlineNode[] = [];
+  const collect = (node: OutlineNode) => {
+    all.push(node);
+    node.children.forEach(collect);
+  };
+  outline.components.forEach((c) => c.roots.forEach(collect));
+  for (let length = jsxPath.length; length >= 2; length--) {
+    const key = jsxPath.slice(0, length).join('.');
+    const node = all.find((n) => n.jsxPath.join('.') === key);
+    if (node) return node;
+  }
+  return undefined;
+}
+
+export const effectKey = (selection: Selection) =>
+  `${selection.file}#${selection.jsxPath.join('.')}`;
 
 const DEFAULT_TRANSITION: Transition = { type: 'spring', duration: 0.6, bounce: 0.2 };
 
@@ -71,12 +142,12 @@ function defaultEffect(trigger: Trigger): Animation {
 
 function patchEffect(
   effects: Record<string, Animation[]>,
-  nodeId: string,
+  key: string,
   index: number,
   patch: (a: Animation) => Animation,
 ): Record<string, Animation[]> {
-  const list = effects[nodeId] ?? [];
-  return { ...effects, [nodeId]: list.map((a, i) => (i === index ? patch(a) : a)) };
+  const list = effects[key] ?? [];
+  return { ...effects, [key]: list.map((a, i) => (i === index ? patch(a) : a)) };
 }
 
 /** Triggers that can still be added next to the ones a node already has. */
@@ -86,54 +157,160 @@ export function availableTriggers(existing: readonly Animation[], all: readonly 
 
 /** The open route lives in the URL hash (`#/pricing`) so a reload stays on the same page. */
 const initialRoute = location.hash.startsWith('#/') ? location.hash.slice(1) : null;
+const keepSearch = () => location.pathname + location.search;
 
-export const useStudio = create<StudioState>((set) => ({
-  route: initialRoute,
-  selectedId: initialRoute === null ? null : 'hero',
-  leftTab: 'layers',
-  breakpoint: 'desktop',
-  zoom: 0.5,
-  effects: INITIAL_EFFECTS,
+let connection: Connection | undefined;
+let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
-  openRoute: (path) => {
-    history.replaceState(null, '', `#${path}`);
-    set({ route: path, selectedId: 'hero', leftTab: 'layers' });
-  },
-  closeRoute: () => {
-    history.replaceState(null, '', location.pathname + location.search);
-    set({ route: null, selectedId: null });
-  },
-  select: (id) => set({ selectedId: id }),
-  setLeftTab: (leftTab) => set({ leftTab }),
-  setBreakpoint: (breakpoint) => set({ breakpoint }),
-  setZoom: (zoom) => set({ zoom: Math.min(2, Math.max(0.1, Math.round(zoom * 100) / 100)) }),
+export const useStudio = create<StudioState>((set, get) => {
+  const notify = (notice: string) => {
+    clearTimeout(noticeTimer);
+    set({ notice });
+    noticeTimer = setTimeout(() => set({ notice: null }), 5000);
+  };
 
-  addEffect: (nodeId, trigger) =>
-    set((s) => {
-      const list = s.effects[nodeId] ?? [];
-      if (!list.every((a) => canCombineTriggers(a.trigger, trigger))) return s;
-      return { effects: { ...s.effects, [nodeId]: [...list, defaultEffect(trigger)] } };
-    }),
+  /** Re-reads every loaded outline and re-points the selection at the same node. */
+  const refresh = async (preferId?: string) => {
+    const { route, files, selection } = get();
+    if (route === null) return;
+    const chain = await api.outline(route);
+    const inChain = new Set(chain.map((f) => f.fileId));
+    const extra = await Promise.all(
+      files.filter((f) => !inChain.has(f.fileId)).map((f) => api.file(f.fileId).catch(() => null)),
+    );
+    const next = [...chain, ...extra.filter((f): f is OutlineFile => f !== null)];
+    let nextSelection: Selection | null = null;
+    if (selection) {
+      const node =
+        (preferId ? locate(next, preferId)?.node : undefined) ??
+        locateByPath(next, selection.file, selection.jsxPath);
+      if (node) nextSelection = { id: node.id, file: selection.file, jsxPath: node.jsxPath };
+    }
+    set({ files: next, selection: nextSelection });
+  };
 
-  applyPreset: (nodeId, index, presetId) =>
-    set((s) => {
-      const preset = BUILT_IN_PRESETS.find((p) => p.id === presetId);
-      if (!preset) return s;
-      // A preset supplies the states and timing; the effect keeps its own trigger options.
-      return {
-        effects: patchEffect(s.effects, nodeId, index, (a) => {
-          const { from: _from, ...rest } = a;
-          const { from, to, transition } = preset.animation;
-          return { ...rest, ...(from ? { from } : {}), to, transition };
-        }),
+  const settle = async (reply: Awaited<ReturnType<Connection['send']>>, selectedRef?: NodeRef) => {
+    if (reply.type === 'rejected') return notify(reply.message);
+    const moved = selectedRef
+      ? reply.remapped.find((r) => r.from.start === selectedRef.start)?.to
+      : undefined;
+    await refresh(moved ? `${moved.fileId}:${moved.start}` : undefined);
+  };
+
+  return {
+    status: hasToken ? 'connecting' : 'offline',
+    routes: [],
+    route: null,
+    files: [],
+    selection: null,
+    hoverId: null,
+    leftTab: 'layers',
+    breakpoint: 'desktop',
+    view: { pan: { x: 48, y: 72 }, zoom: 0.4 },
+    notice: null,
+    effects: {},
+
+    init: () => {
+      if (!hasToken || connection) return;
+      connection = connect({
+        onOpen: () => {
+          set({ status: 'connected' });
+          void api
+            .routes()
+            .then((routes) => {
+              set({ routes });
+              if (initialRoute && routes.some((r) => r.path === initialRoute)) {
+                void get().openRoute(initialRoute);
+              }
+            })
+            .catch((error) => notify(String(error)));
+        },
+        onClose: () => set({ status: 'disconnected' }),
+        onFileChanged: () => void refresh().catch(() => {}),
+      });
+    },
+
+    openRoute: async (path) => {
+      history.replaceState(null, '', `${keepSearch()}#${path}`);
+      set({ route: path, files: [], selection: null, hoverId: null, leftTab: 'layers' });
+      try {
+        set({ files: await api.outline(path) });
+      } catch (error) {
+        notify(`Could not load ${path}: ${String(error)}`);
+      }
+    },
+
+    closeRoute: () => {
+      history.replaceState(null, '', keepSearch());
+      set({ route: null, files: [], selection: null, hoverId: null });
+      void api.routes().then((routes) => set({ routes }));
+    },
+
+    select: async (id) => {
+      if (id === null) return set({ selection: null });
+      let found = locate(get().files, id);
+      if (!found) {
+        // The element comes from a component file outside the route's layout chain.
+        const extra = await api.file(id.split(':')[0]!).catch(() => null);
+        if (!extra) return notify('This element has no known source');
+        set({ files: [...get().files.filter((f) => f.fileId !== extra.fileId), extra] });
+        found = locate(get().files, id);
+      }
+      if (!found) return notify('This element has no known source');
+      set({ selection: { id, file: found.file.file, jsxPath: found.node.jsxPath } });
+    },
+
+    setHover: (hoverId) => {
+      if (get().hoverId !== hoverId) set({ hoverId });
+    },
+    setLeftTab: (leftTab) => set({ leftTab }),
+    setBreakpoint: (breakpoint) => set({ breakpoint }),
+    setView: (view) => set({ view }),
+
+    run: async (nodeOp) => {
+      const { selection, files } = get();
+      const found = selection && locate(files, selection.id);
+      if (!selection || !found || !connection) return;
+      const target: NodeRef = {
+        fileId: found.file.fileId,
+        start: Number(selection.id.split(':')[1]),
+        jsxPath: selection.jsxPath,
+        contentHash: found.file.contentHash,
       };
-    }),
+      const op: EditOp = { ...nodeOp, target };
+      await settle(await connection.send({ type: 'op', op }), target);
+    },
 
-  setTransition: (nodeId, index, transition) =>
-    set((s) => ({ effects: patchEffect(s.effects, nodeId, index, (a) => ({ ...a, transition })) })),
+    undo: async () => connection && settle(await connection.send({ type: 'undo' })),
+    redo: async () => connection && settle(await connection.send({ type: 'redo' })),
 
-  removeEffect: (nodeId, index) =>
-    set((s) => ({
-      effects: { ...s.effects, [nodeId]: (s.effects[nodeId] ?? []).filter((_, i) => i !== index) },
-    })),
-}));
+    addEffect: (key, trigger) =>
+      set((s) => {
+        const list = s.effects[key] ?? [];
+        if (!list.every((a) => canCombineTriggers(a.trigger, trigger))) return s;
+        return { effects: { ...s.effects, [key]: [...list, defaultEffect(trigger)] } };
+      }),
+
+    applyPreset: (key, index, presetId) =>
+      set((s) => {
+        const preset = BUILT_IN_PRESETS.find((p) => p.id === presetId);
+        if (!preset) return s;
+        // A preset supplies the states and timing; the effect keeps its own trigger options.
+        return {
+          effects: patchEffect(s.effects, key, index, (a) => {
+            const { from: _from, ...rest } = a;
+            const { from, to, transition } = preset.animation;
+            return { ...rest, ...(from ? { from } : {}), to, transition };
+          }),
+        };
+      }),
+
+    setTransition: (key, index, transition) =>
+      set((s) => ({ effects: patchEffect(s.effects, key, index, (a) => ({ ...a, transition })) })),
+
+    removeEffect: (key, index) =>
+      set((s) => ({
+        effects: { ...s.effects, [key]: (s.effects[key] ?? []).filter((_, i) => i !== index) },
+      })),
+  };
+});

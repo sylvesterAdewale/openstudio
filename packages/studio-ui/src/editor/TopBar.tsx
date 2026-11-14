@@ -1,5 +1,5 @@
-import { LayoutGrid, Minus, Monitor, Play, Plus, Smartphone, Tablet, Type } from 'lucide-react';
-import { PROJECT, ROUTES } from '../mock/project.js';
+import { Minus, Monitor, Plus, Redo2, Smartphone, Tablet, Undo2 } from 'lucide-react';
+import { fit, zoomAt } from '../canvas/coords.js';
 import { useStudio, type Breakpoint } from '../store.js';
 import { IconButton, Logo, Pill } from '../ui.js';
 
@@ -11,12 +11,26 @@ const BREAKPOINTS: { id: Breakpoint; label: string; icon: typeof Monitor }[] = [
 
 export function TopBar() {
   const route = useStudio((s) => s.route);
+  const status = useStudio((s) => s.status);
   const closeRoute = useStudio((s) => s.closeRoute);
   const breakpoint = useStudio((s) => s.breakpoint);
   const setBreakpoint = useStudio((s) => s.setBreakpoint);
-  const zoom = useStudio((s) => s.zoom);
-  const setZoom = useStudio((s) => s.setZoom);
-  const page = ROUTES.find((r) => r.path === route);
+  const view = useStudio((s) => s.view);
+  const setView = useStudio((s) => s.setView);
+  const undo = useStudio((s) => s.undo);
+  const redo = useStudio((s) => s.redo);
+
+  /** Zoom buttons zoom around the middle of the canvas. */
+  const zoomBy = (factor: number) => {
+    const canvas = document.querySelector('[data-canvas]')?.getBoundingClientRect();
+    setView(
+      zoomAt(view, { x: (canvas?.width ?? 800) / 2, y: (canvas?.height ?? 600) / 2 }, factor),
+    );
+  };
+  const zoomToFit = () => {
+    const canvas = document.querySelector('[data-canvas]')?.getBoundingClientRect();
+    if (canvas) setView(fit({ x: 0, y: 0, width: 2838, height: 900 }, canvas));
+  };
 
   return (
     <header className="grid grid-cols-[1fr_auto_1fr] items-center border-b border-line px-2">
@@ -31,16 +45,17 @@ export function TopBar() {
           <Logo />
         </button>
         <span className="mx-1 h-4 w-px bg-line" />
-        <ToolButton icon={<Plus size={15} />} label="Insert" />
-        <ToolButton icon={<LayoutGrid size={15} />} label="Layout" />
-        <ToolButton icon={<Type size={15} />} label="Text" />
+        <IconButton label="Undo (Ctrl+Z)" onClick={() => void undo()}>
+          <Undo2 size={15} />
+        </IconButton>
+        <IconButton label="Redo (Ctrl+Shift+Z)" onClick={() => void redo()}>
+          <Redo2 size={15} />
+        </IconButton>
       </div>
 
-      <div className="flex items-center gap-1.5">
-        <span className="text-fg-2">{PROJECT.name}</span>
-        <span className="text-fg-3">/</span>
-        <span className="font-semibold">{page?.name ?? route}</span>
-        <Pill tone="warn">Sample data</Pill>
+      <div className="flex items-center gap-2">
+        <span className="font-mono font-semibold">{route}</span>
+        {status !== 'connected' && <Pill tone="warn">Engine {status}</Pill>}
       </div>
 
       <div className="flex items-center justify-end gap-2">
@@ -57,46 +72,22 @@ export function TopBar() {
           ))}
         </div>
         <div className="flex h-7 items-center rounded-control bg-control">
-          <IconButton label="Zoom out" onClick={() => setZoom(zoom - 0.1)}>
+          <IconButton label="Zoom out" onClick={() => zoomBy(1 / 1.25)}>
             <Minus size={13} />
           </IconButton>
           <button
             type="button"
-            title="Reset zoom"
-            onClick={() => setZoom(0.5)}
+            title="Zoom to fit"
+            onClick={zoomToFit}
             className="w-10 text-center tabular-nums text-fg"
           >
-            {Math.round(zoom * 100)}%
+            {Math.round(view.zoom * 100)}%
           </button>
-          <IconButton label="Zoom in" onClick={() => setZoom(zoom + 0.1)}>
+          <IconButton label="Zoom in" onClick={() => zoomBy(1.25)}>
             <Plus size={13} />
           </IconButton>
         </div>
-        <button
-          type="button"
-          disabled
-          title="Preview needs the engine (Phase 1)"
-          className="flex h-7 items-center gap-1.5 rounded-control bg-accent px-3 font-semibold text-white disabled:opacity-40"
-        >
-          <Play size={11} fill="currentColor" />
-          Preview
-        </button>
       </div>
     </header>
-  );
-}
-
-/** Insert tools arrive with drag and drop in Phase 1; shown now so the layout is settled. */
-function ToolButton({ icon, label }: { icon: React.ReactNode; label: string }) {
-  return (
-    <button
-      type="button"
-      disabled
-      title={`${label} (Phase 1)`}
-      className="flex h-8 items-center gap-1.5 rounded-control px-2 font-medium text-fg-3"
-    >
-      {icon}
-      {label}
-    </button>
   );
 }

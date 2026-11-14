@@ -1,127 +1,187 @@
-import { Lock } from 'lucide-react';
-import { pathTo, type MockNode } from '../mock/project.js';
-import { useStudio } from '../store.js';
-import { ReadOnlyField, Row, Section, Segmented } from '../ui.js';
+import type { LockReason } from '@openstudio/core';
+import { Lock, X } from 'lucide-react';
+import { useState } from 'react';
+import { effectKey, locate, useStudio, type Located } from '../store.js';
+import { Section } from '../ui.js';
 import { EffectsSection } from './Effects.js';
 
-const LOCK_COPY: Record<NonNullable<MockNode['locked']>, string> = {
+const LOCK_COPY: Record<LockReason, string> = {
+  root: 'Root element of this component. Style and animate it freely; it cannot be removed or moved. To take it off a page, remove the component where it is used.',
   map: 'Rendered by .map(). Style and animate it once for every item; siblings come from data.',
   conditional: 'Inside a conditional. It can be styled and animated, but not moved.',
-  root: 'Root element of this component. Style and animate it freely; it cannot be removed or moved. To take it off a page, remove the component where it is used.',
   expression: 'Lives inside an expression. It can be styled and animated, but not moved.',
-  spread: 'Has spread props. Only props outside the spread can be edited.',
-  'dynamic-class': 'className is computed in code, so classes are read-only.',
+  spread: 'Has spread props. Props written before the spread cannot be edited here.',
+  'dynamic-class': 'className is computed in code, so its classes cannot be edited here.',
   'external-component': 'Defined in another package. It can be moved and animated as a whole.',
   'syntax-error': 'This file has a syntax error. Fix it in your editor to continue.',
 };
 
 export function Inspector() {
-  const selectedId = useStudio((s) => s.selectedId);
-  const node = selectedId ? pathTo(selectedId).at(-1) : undefined;
+  const selection = useStudio((s) => s.selection);
+  const files = useStudio((s) => s.files);
+  const found = selection ? locate(files, selection.id) : undefined;
 
   return (
     <aside className="min-h-0 overflow-y-auto border-l border-line">
-      {node ? <NodeInspector key={node.id} node={node} /> : <Empty />}
+      {selection && found ? (
+        <NodeInspector key={effectKey(selection)} found={found} stableKey={effectKey(selection)} />
+      ) : (
+        <div className="flex h-full flex-col items-center justify-center gap-1 px-8 text-center">
+          <p className="font-semibold">Nothing selected</p>
+          <p className="text-fg-3">
+            Click an element on the canvas or in Layers to see its properties.
+          </p>
+        </div>
+      )}
     </aside>
   );
 }
 
-function Empty() {
-  return (
-    <div className="flex h-full flex-col items-center justify-center gap-1 px-8 text-center">
-      <p className="font-semibold">Nothing selected</p>
-      <p className="text-fg-3">
-        Click an element on the canvas or in Layers to see its properties.
-      </p>
-    </div>
-  );
-}
-
-function NodeInspector({ node }: { node: MockNode }) {
-  const tokens = (node.cls ?? '').split(/\s+/).filter(Boolean);
-  const isStack = tokens.includes('flex') || tokens.includes('grid');
-  /** Base-breakpoint token with this prefix, e.g. `gap-` finds `gap-6` and returns `6`. */
-  const token = (prefix: string) =>
-    tokens.find((t) => t.startsWith(prefix) && !t.includes(':'))?.slice(prefix.length);
+function NodeInspector({ found, stableKey }: { found: Located; stableKey: string }) {
+  const { node, file } = found;
+  const run = useStudio((s) => s.run);
+  const { editability } = node;
 
   return (
     <>
-      <header className="flex h-11 items-center justify-between border-b border-line px-4">
+      <header className="border-b border-line px-4 py-3">
         <div className="flex min-w-0 items-baseline gap-2">
-          <h2 className="truncate font-semibold">{node.name}</h2>
-          <span className="truncate font-mono text-[11px] text-fg-3">{`<${node.tag}>`}</span>
+          <h2 className="truncate font-semibold">{node.name || 'Fragment'}</h2>
+          <span className="shrink-0 text-fg-3">{node.kind}</span>
         </div>
-        {node.repeat && <span className="shrink-0 text-fg-2">Editing all {node.repeat}</span>}
+        <p className="mt-0.5 truncate font-mono text-[11px] text-fg-3" title={file.file}>
+          {file.file}
+        </p>
       </header>
 
-      {node.locked && (
+      {editability.reason && (
         <div className="flex gap-2 border-b border-line bg-warn/[0.07] px-4 py-3 text-fg-2">
           <Lock size={12} className="mt-0.5 shrink-0 text-warn" />
-          <p>{LOCK_COPY[node.locked]}</p>
+          <p>{LOCK_COPY[editability.reason]}</p>
         </div>
       )}
 
-      <EffectsSection nodeId={node.id} />
-
-      {isStack && (
-        <Section title="Layout">
-          <Row label="Type">
-            <Segmented
-              label="Layout type"
-              value={tokens.includes('grid') ? 'grid' : 'stack'}
-              options={[
-                { value: 'stack', label: 'Stack' },
-                { value: 'grid', label: 'Grid' },
-              ]}
-            />
-          </Row>
-          {tokens.includes('flex') && (
-            <Row label="Direction">
-              <Segmented
-                label="Direction"
-                value={tokens.includes('flex-col') ? 'col' : 'row'}
-                options={[
-                  { value: 'row', label: '→', title: 'Horizontal' },
-                  { value: 'col', label: '↓', title: 'Vertical' },
-                ]}
-              />
-            </Row>
-          )}
-          <Row label="Align">
-            <ReadOnlyField value={token('items-')} />
-            <ReadOnlyField value={token('justify-')} />
-          </Row>
-          <Row label="Gap">
-            <ReadOnlyField value={token('gap-')} />
-          </Row>
-        </Section>
-      )}
-
-      <Section title="Spacing">
-        <Row label="Padding">
-          <ReadOnlyField value={token('p-') ?? token('px-')} placeholder="X" />
-          <ReadOnlyField value={token('p-') ?? token('py-')} placeholder="Y" />
-        </Row>
-      </Section>
-
-      <Section title="Styles">
-        <Row label="Fill">
-          <ReadOnlyField value={token('bg-')} />
-        </Row>
-        <Row label="Text">
-          <ReadOnlyField value={tokens.find((t) => /^text-[a-z]+-\d+$/.test(t))?.slice(5)} />
-        </Row>
-        <Row label="Radius">
-          <ReadOnlyField value={token('rounded-')} />
-        </Row>
-      </Section>
+      {editability.text && <TextSection />}
 
       <Section title="Classes">
-        <p className="select-text break-words font-mono text-[11px] leading-relaxed text-fg-2">
-          {node.cls ?? <span className="text-fg-3">No classes</span>}
-        </p>
-        <p className="text-fg-3">Style editing lands with the Tailwind writer in Phase 1.</p>
+        {node.classes === null || !editability.classes ? (
+          <p className="text-fg-3">{LOCK_COPY['dynamic-class']}</p>
+        ) : (
+          <>
+            {node.classes.length > 0 && (
+              <ul className="flex flex-wrap gap-1">
+                {node.classes.map((token, i) => (
+                  <li
+                    key={`${token}-${i}`}
+                    className="flex h-6 items-center gap-0.5 rounded-[6px] bg-control pl-1.5 font-mono text-[11px] text-fg-2"
+                  >
+                    {token}
+                    <button
+                      type="button"
+                      aria-label={`Remove ${token}`}
+                      onClick={() => void run({ kind: 'setClasses', add: [], remove: [token] })}
+                      className="grid size-5 place-items-center rounded-[4px] text-fg-3 hover:bg-control-hover hover:text-fg"
+                    >
+                      <X size={10} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <CommitInput
+              label="Add classes"
+              placeholder="Add classes…"
+              mono
+              onCommit={(value) => {
+                const add = value.split(/\s+/).filter(Boolean);
+                if (add.length > 0) void run({ kind: 'setClasses', add, remove: [] });
+              }}
+            />
+            {editability.classesPartial && (
+              <p className="text-fg-3">
+                Part of this class list is computed in code, so these classes may be overridden by
+                props.
+              </p>
+            )}
+          </>
+        )}
       </Section>
+
+      <EffectsSection nodeId={stableKey} />
+      <p className="px-4 py-3 text-fg-3">
+        Effects are a preview of the panel only: they are not written to your files until the
+        animation phase.
+      </p>
+
+      {editability.structure && (
+        <Section title="Element">
+          <button
+            type="button"
+            onClick={() => void run({ kind: 'remove' })}
+            className="h-7 rounded-control bg-control px-2 text-left font-medium text-fg-2 hover:bg-control-hover hover:text-fg"
+          >
+            Delete element
+          </button>
+        </Section>
+      )}
     </>
+  );
+}
+
+/** Edits the element's text. The current text is read from the page, not from source. */
+function TextSection() {
+  const run = useStudio((s) => s.run);
+  const id = useStudio((s) => s.selection?.id);
+  const current = () => {
+    for (const frame of Array.from(document.querySelectorAll('iframe'))) {
+      const el = frame.contentDocument?.querySelector(`[data-os="${id}"]`);
+      if (el) return el.textContent?.trim() ?? '';
+    }
+    return '';
+  };
+  return (
+    <Section title="Text">
+      <CommitInput
+        label="Text"
+        placeholder="Text"
+        initial={current}
+        keepValue
+        onCommit={(text) => void run({ kind: 'setText', text })}
+      />
+    </Section>
+  );
+}
+
+/** A filled input that commits on Enter. */
+function CommitInput({
+  label,
+  placeholder,
+  onCommit,
+  initial,
+  keepValue,
+  mono,
+}: {
+  label: string;
+  placeholder: string;
+  onCommit(value: string): void;
+  initial?: () => string;
+  keepValue?: boolean;
+  mono?: boolean;
+}) {
+  const [value, setValue] = useState(initial ?? '');
+  return (
+    <input
+      aria-label={label}
+      placeholder={placeholder}
+      value={value}
+      onChange={(e) => setValue(e.target.value)}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key !== 'Enter') return;
+        onCommit(value);
+        if (!keepValue) setValue('');
+      }}
+      className={`h-7 w-full select-text rounded-control bg-control px-2 text-fg outline-none placeholder:text-fg-3 focus:outline focus:outline-accent ${mono ? 'font-mono text-[11px]' : ''}`}
+    />
   );
 }
