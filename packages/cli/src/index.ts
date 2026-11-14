@@ -7,7 +7,8 @@ import { startEngine } from '@openstudio/engine';
 
 const HELP = `openstudio <command>
 
-  dev [--port 4400] [--no-open]   Start the app's dev server and the studio
+  dev [--port 4400] [--no-open] [--root <dir>]
+                                  Start the app's dev server and the studio
   init                            Add OpenStudio to an existing app   (not built yet)
   add <plugin>                    Install a plugin                    (not built yet)
 `;
@@ -18,9 +19,10 @@ async function dev(args: string[]): Promise<void> {
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error('--port needs a number between 1 and 65535');
   }
-  const root = process.cwd();
+  const rootFlag = args.indexOf('--root');
+  const root = path.resolve(rootFlag === -1 ? '.' : (args[rootFlag + 1] ?? '.'));
   if (!existsSync(path.join(root, 'package.json'))) {
-    throw new Error('No package.json here. Run this from your project folder.');
+    throw new Error(`No package.json in ${root}. Run this from your project folder.`);
   }
 
   const studioDir = findStudio();

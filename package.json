@@ -9,7 +9,7 @@
   },
   "scripts": {
     "build": "turbo run build",
-    "dev": "turbo run dev --filter=@openstudio/studio-ui",
+    "dev": "turbo run build && node packages/cli/dist/index.js dev --root examples/fixture-next",
     "test": "turbo run test",
     "typecheck": "turbo run typecheck",
     "format": "prettier --write .",
@@ -17,7 +17,8 @@
     "test:loader": "turbo run build --filter=@openstudio/next && node packages/adapter-next/scripts/check-loader.mjs",
     "test:browser": "turbo run build --filter=@openstudio/next && node packages/adapter-next/scripts/check-browser.mjs",
     "test:engine": "turbo run build && node packages/engine/scripts/check-engine.mjs",
-    "test:studio": "turbo run build && node packages/engine/scripts/check-studio.mjs"
+    "test:studio": "turbo run build && node packages/engine/scripts/check-studio.mjs",
+    "dev:ui": "turbo run dev --filter=@openstudio/studio-ui"
   },
   "devDependencies": {
     "@changesets/cli": "^3.0.3",

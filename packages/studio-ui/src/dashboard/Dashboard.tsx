@@ -6,7 +6,7 @@ import { Logo, Pill } from '../ui.js';
 const STATUS_COPY = {
   offline: {
     title: 'Engine not connected',
-    body: 'Run “openstudio dev” in your project and open the link it prints.',
+    body: 'This page was opened without the engine. In the OpenStudio repo, run “pnpm dev” and open the link it prints.',
   },
   connecting: { title: 'Connecting…', body: 'Waiting for the engine.' },
   connected: { title: 'Connected', body: 'Edits are written straight to your files.' },
