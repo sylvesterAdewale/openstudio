@@ -1,5 +1,6 @@
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { tidy } from './format.js';
 import {
   isRejection,
   mapOffset,
@@ -158,9 +159,17 @@ export class Project {
     if (!file) return this.rejected(id, reject('stale-target', 'Unknown file, select again'));
 
     const tree = await this.fresh(file);
-    const snippet =
-      op.kind === 'insert' ? await formatSnippet(this.root, file, op.node) : undefined;
-    const splices = applyOp(tree, op, { snippet });
+    let snippet: string | undefined;
+    if (op.kind === 'insert') {
+      // New code is formatted for where it will sit: one level inside its parent.
+      const exact =
+        op.parent.contentHash === tree.contentHash ? findByStart(tree, op.parent.start) : undefined;
+      const parent = exact ?? findByPath(tree, op.parent.jsxPath);
+      const lineStart = parent ? tree.code.lastIndexOf('\n', parent.range.start - 1) + 1 : 0;
+      const parentIndent = parent ? parent.range.start - lineStart : 0;
+      snippet = await formatSnippet(this.root, file, op.node, parentIndent + 2);
+    }
+    let splices = applyOp(tree, op, { snippet });
     if (isRejection(splices)) return this.rejected(id, splices);
 
     // A stale ref's offset belongs to an older version of the file. Find where its node is
@@ -170,6 +179,16 @@ export class Project {
       const node = exact ?? findByPath(tree, ref.jsxPath);
       return node ? [{ ref, start: node.range.start }] : [];
     });
+    // An edit that makes its element too long for the project's line width re-wraps that
+    // element, and nothing else.
+    const editedStart = located[0]?.start;
+    if (
+      (op.kind === 'setClasses' || op.kind === 'setProp' || op.kind === 'setText') &&
+      editedStart !== undefined &&
+      splices.length > 0
+    ) {
+      splices = await tidy(this.root, file, tree.code, splices, editedStart);
+    }
     const reply = await this.write(id, file, tree.contentHash, splices, located);
     if (reply.type === 'applied' && op.kind === 'move') {
       // The moved node's old offset maps to nothing useful. It is now the child at
@@ -446,6 +465,7 @@ export async function formatSnippet(
   root: string,
   file: string,
   node: NewNode,
+  indentColumns = 0,
 ): Promise<string | undefined> {
   try {
     const prettier = await import('prettier');
@@ -454,6 +474,8 @@ export async function formatSnippet(
     const formatted = await prettier.format(`<>\n${raw}\n</>;\n`, {
       ...config,
       parser: 'babel-ts',
+      // The snippet will sit `indentColumns` in; the wrapper here indents it by one level.
+      printWidth: (config.printWidth ?? 80) - indentColumns + (config.tabWidth ?? 2),
     });
     const lines = formatted.trimEnd().split(/\r?\n/);
     const first = lines[0]?.trim();

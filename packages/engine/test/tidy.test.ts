@@ -1,0 +1,172 @@
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import type { NodeRef } from '@openstudio/core';
+import * as prettier from 'prettier';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { diffSplice } from '../src/format.js';
+import { Project, type OutlineNode } from '../src/index.js';
+
+/**
+ * Regression: adding six classes to a <p> in the studio left a 125-character line, and
+ * `pnpm format:check` failed on a file the studio had written. The dogfood landing page had
+ * lines up to 123 characters.
+ */
+const PAGE = [
+  'export default function Page() {',
+  '  return (',
+  '    <main>',
+  '      <p className="text-sm">Body</p>',
+  '      <section id="features" className="grid gap-4">',
+  '        <h2>Title</h2>',
+  '      </section>',
+  '    </main>',
+  '  );',
+  '}',
+  '',
+].join('\n');
+
+let root: string;
+let project: Project;
+const disk = () => readFile(path.join(root, 'app/page.tsx'), 'utf8');
+const prettierAccepts = async () => {
+  const code = await disk();
+  return (await prettier.format(code, { parser: 'typescript' })) === code;
+};
+
+async function refTo(name: string): Promise<NodeRef> {
+  const outline = (await project.outline('/'))![0]!;
+  const all = (nodes: OutlineNode[]): OutlineNode[] =>
+    nodes.flatMap((n) => [n, ...all(n.children)]);
+  const node = all(outline.components.flatMap((c) => c.roots)).find((n) => n.name === name)!;
+  return {
+    fileId: outline.fileId,
+    start: Number(node.id.split(':')[1]),
+    jsxPath: node.jsxPath,
+    contentHash: outline.contentHash,
+  };
+}
+
+beforeEach(async () => {
+  if (root) await rm(root, { recursive: true, force: true });
+  root = await mkdtemp(path.join(os.tmpdir(), 'openstudio-tidy-'));
+  await mkdir(path.join(root, 'app'), { recursive: true });
+  await writeFile(path.join(root, 'app/page.tsx'), PAGE);
+  project = new Project(root);
+  await project.scan();
+});
+afterAll(() => rm(root, { recursive: true, force: true }));
+
+describe('re-wrapping an edited element', () => {
+  it('leaves an edit alone when the line still fits', async () => {
+    await project.applyOp('1', {
+      kind: 'setClasses',
+      target: await refTo('p'),
+      add: ['mt-2'],
+      remove: [],
+    });
+    expect(await disk()).toBe(PAGE.replace('"text-sm"', '"text-sm mt-2"'));
+  });
+
+  it('re-wraps a text element that a class edit made too long, and undoes exactly', async () => {
+    const add = [
+      'text-zinc-500',
+      'lg:p-4',
+      'lg:max-w-full',
+      'lg:h-40',
+      'lg:w-1/2',
+      'lg:px-2',
+      'lg:block',
+    ];
+    const reply = await project.applyOp('1', {
+      kind: 'setClasses',
+      target: await refTo('p'),
+      add,
+      remove: [],
+    });
+    expect(reply.type).toBe('applied');
+    expect(await disk()).toBe(
+      PAGE.replace(
+        '      <p className="text-sm">Body</p>',
+        [
+          '      <p className="text-sm text-zinc-500 lg:p-4 lg:max-w-full lg:h-40 lg:w-1/2 lg:px-2 lg:block">',
+          '        Body',
+          '      </p>',
+        ].join('\n'),
+      ),
+    );
+    expect(await prettierAccepts()).toBe(true);
+    // The node is still where the reply says it is.
+    if (reply.type === 'applied')
+      expect((await disk()).slice(reply.remapped[0]!.to.start).startsWith('<p ')).toBe(true);
+
+    expect((await project.undo('2')).type).toBe('applied');
+    expect(await disk()).toBe(PAGE);
+  });
+
+  it('re-wraps long text set from the canvas', async () => {
+    const text = 'Design and animate on the real app. Every change is a clean diff you can review.';
+    await project.applyOp('1', { kind: 'setText', target: await refTo('p'), text });
+    expect(await disk()).toBe(
+      PAGE.replace(
+        '      <p className="text-sm">Body</p>',
+        // Prettier fills text to the line width. A line break between words in JSX text
+        // renders as a single space, so the page reads the same.
+        [
+          '      <p className="text-sm">',
+          '        Design and animate on the real app. Every change is a clean diff you can',
+          '        review.',
+          '      </p>',
+        ].join('\n'),
+      ),
+    );
+    expect(await prettierAccepts()).toBe(true);
+  });
+
+  it('re-wraps only the opening tag of an element that has children', async () => {
+    const add = [
+      'md:grid-cols-3',
+      'px-6',
+      'py-16',
+      'mx-auto',
+      'w-full',
+      'max-w-5xl',
+      'items-start',
+    ];
+    await project.applyOp('1', {
+      kind: 'setClasses',
+      target: await refTo('section'),
+      add,
+      remove: [],
+    });
+    expect(await disk()).toBe(
+      PAGE.replace(
+        '      <section id="features" className="grid gap-4">',
+        [
+          '      <section',
+          '        id="features"',
+          '        className="grid gap-4 md:grid-cols-3 px-6 py-16 mx-auto w-full max-w-5xl items-start"',
+          '      >',
+        ].join('\n'),
+      ),
+    );
+    expect(await prettierAccepts()).toBe(true);
+  });
+
+  it("follows the project's own line width", async () => {
+    await writeFile(path.join(root, '.prettierrc'), JSON.stringify({ printWidth: 120 }));
+    const add = ['text-zinc-500', 'lg:p-4', 'lg:max-w-full', 'lg:h-40', 'lg:w-1/2'];
+    await project.applyOp('1', { kind: 'setClasses', target: await refTo('p'), add, remove: [] });
+    // 90 characters: over the default 80, inside this project's 120. Left on one line.
+    expect(await disk()).toBe(PAGE.replace('"text-sm"', `"text-sm ${add.join(' ')}"`));
+  });
+});
+
+describe('diffSplice', () => {
+  it('finds the one changed region', () => {
+    expect(diffSplice('abcdef', 'abXYef')).toEqual([{ start: 2, end: 4, text: 'XY' }]);
+    expect(diffSplice('abc', 'abc')).toEqual([]);
+    expect(diffSplice('abc', 'abXc')).toEqual([{ start: 2, end: 2, text: 'X' }]);
+    expect(diffSplice('aaa', 'aa')).toEqual([{ start: 2, end: 3, text: '' }]);
+  });
+});

@@ -332,6 +332,16 @@ export const useStudio = create<StudioState>((set, get) => {
         return false;
       }
       set({ routes: await api.routes() });
+      // The app's dev server needs a moment to notice a brand-new route. Opening it at
+      // once shows a 404 in every frame that never refreshes, so wait until it answers.
+      for (let attempt = 0; attempt < 100; attempt++) {
+        const ready = await fetch(path, { cache: 'no-store' }).then(
+          (res) => res.ok,
+          () => false,
+        );
+        if (ready) break;
+        await new Promise((resolve) => setTimeout(resolve, 300));
+      }
       await get().openRoute(path);
       return true;
     },

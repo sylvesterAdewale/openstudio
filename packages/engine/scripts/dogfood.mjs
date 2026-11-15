@@ -212,13 +212,16 @@ try {
     copyFileSync(pageFile, path.join(outDir, 'landing-page.tsx'));
   }
 
-  const formatted = await prettier.format(code, { parser: 'typescript' });
+  // Judge the file by the project's own Prettier config, the one the engine formats with.
+  // (This copy of the app sits inside the OpenStudio repo and inherits its config.)
+  const config = (await prettier.resolveConfig(pageFile)) ?? {};
+  const formatted = await prettier.format(code, { ...config, parser: 'typescript' });
   const longest = Math.max(...code.split('\n').map((l) => l.length));
-  const pretty = formatted === code;
-  console.log(
-    `  ${pretty ? 'ok  ' : 'NOTE'} Prettier ${pretty ? 'accepts the file as written' : 'would reformat the file'} (longest line: ${longest} characters, default limit 80)`,
+  check(
+    'Prettier accepts the file exactly as the studio wrote it',
+    formatted === code,
+    `longest line ${longest} characters, project limit ${config.printWidth ?? 80}`,
   );
-  process.env.DOGFOOD_PRETTY = pretty ? '1' : '0';
 } catch (error) {
   failed = true;
   console.error(String(error?.message ?? error));
