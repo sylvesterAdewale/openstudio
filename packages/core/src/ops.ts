@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AnimationSchema } from './animation.js';
+import { AnimationSchema, TriggerSchema } from './animation.js';
 import { LiteralSchema, NewNodeSchema, NodeRefSchema } from './node.js';
 
 const index = z.number().int().nonnegative();
@@ -40,6 +40,8 @@ export const EditOpSchema = z.discriminatedUnion('kind', [
     kind: z.literal('setAnimation'),
     target: NodeRefSchema,
     animation: AnimationSchema.nullable(),
+    /** With `animation: null`: remove only this trigger's effect. Without it, remove all. */
+    trigger: TriggerSchema.optional(),
   }),
   z.object({
     kind: z.literal('wrap'),

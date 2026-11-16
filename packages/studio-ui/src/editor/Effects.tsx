@@ -11,7 +11,7 @@ import {
 } from '@openstudio/core';
 import { Plus, X } from 'lucide-react';
 import { useState } from 'react';
-import { availableTriggers, useStudio } from '../store.js';
+import { availableTriggers, selectedEffects, useStudio } from '../store.js';
 import { cx, IconButton, NumberField, Row, Section, Segmented } from '../ui.js';
 
 const TRIGGER_LABEL: Record<Trigger, string> = {
@@ -23,10 +23,8 @@ const TRIGGER_LABEL: Record<Trigger, string> = {
   scroll: 'Scroll',
 };
 
-const EMPTY: Animation[] = [];
-
 export function EffectsSection({ nodeId }: { nodeId: string }) {
-  const effects = useStudio((s) => s.effects[nodeId] ?? EMPTY);
+  const effects = useStudio(selectedEffects);
   const addEffect = useStudio((s) => s.addEffect);
   const [picking, setPicking] = useState(false);
   const [openIndex, setOpenIndex] = useState<number | null>(effects.length > 0 ? 0 : null);
@@ -102,7 +100,9 @@ function EffectCard({
   const removeEffect = useStudio((s) => s.removeEffect);
   const applyPreset = useStudio((s) => s.applyPreset);
   const setTransition = useStudio((s) => s.setTransition);
-  const { transition } = effect;
+  // While a control is being dragged, show its value, not the one still in the file.
+  const draft = useStudio((s) => s.transitionDraft);
+  const transition = draft?.trigger === effect.trigger ? draft.transition : effect.transition;
   const set = (next: Transition) => setTransition(nodeId, index, next);
   // Presets describe entrances and loops; gestures are tuned by hand.
   const presets = BUILT_IN_PRESETS.filter((p) =>

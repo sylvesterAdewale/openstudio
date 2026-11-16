@@ -30,6 +30,7 @@ export type NodeOp =
   | { kind: 'duplicate' }
   /** Puts a new element around the selection. */
   | { kind: 'wrap'; with: NewNode }
+  | { kind: 'setAnimation'; animation: Animation | null; trigger?: Trigger }
   /** Adds a new element as the last child of the selection. */
   | { kind: 'insert'; node: NewNode };
 
@@ -50,7 +51,8 @@ type StudioState = {
   /** Which component instances render which root elements; used to drag instances. */
   instances: InstanceIndex;
   /** In memory only until Phase 2 writes `setAnimation`. Keyed by file and path. */
-  effects: Record<string, Animation[]>;
+  /** A transition being dragged in the Effects panel, shown at once and written shortly after. */
+  transitionDraft: { trigger: Trigger; transition: Transition } | null;
 
   init(): void;
   say(message: string): void;
@@ -167,25 +169,26 @@ function defaultEffect(trigger: Trigger): Animation {
   }
 }
 
-function patchEffect(
-  effects: Record<string, Animation[]>,
-  key: string,
-  index: number,
-  patch: (a: Animation) => Animation,
-): Record<string, Animation[]> {
-  const list = effects[key] ?? [];
-  return { ...effects, [key]: list.map((a, i) => (i === index ? patch(a) : a)) };
-}
-
 /** Triggers that can still be added next to the ones a node already has. */
 export function availableTriggers(existing: readonly Animation[], all: readonly Trigger[]) {
-  return all.filter((t) => existing.every((a) => canCombineTriggers(a.trigger, t)));
+  // Scroll-linked effects are not built yet.
+  return all.filter(
+    (t) => t !== 'scroll' && existing.every((a) => canCombineTriggers(a.trigger, t)),
+  );
 }
 
 /** The open route lives in the URL hash (`#/pricing`) so a reload stays on the same page. */
 const initialRoute = location.hash.startsWith('#/') ? location.hash.slice(1) : null;
 const keepSearch = () => location.pathname + location.search;
 
+const NO_EFFECTS: Animation[] = [];
+/** The effects on the selected element, as read from its source. */
+export function selectedEffects(state: Pick<StudioState, 'files' | 'selection'>): Animation[] {
+  const found = state.selection ? locate(state.files, state.selection.id) : undefined;
+  return found?.node.effects ?? NO_EFFECTS;
+}
+
+let draftTimer: ReturnType<typeof setTimeout> | undefined;
 let connection: Connection | undefined;
 let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -236,7 +239,7 @@ export const useStudio = create<StudioState>((set, get) => {
     breakpoint: 'desktop',
     view: { pan: { x: 48, y: 72 }, zoom: 0.4 },
     notice: null,
-    effects: {},
+    transitionDraft: null,
 
     instances: {},
     say: notify,
@@ -370,33 +373,45 @@ export const useStudio = create<StudioState>((set, get) => {
     undo: async () => connection && settle(await connection.send({ type: 'undo' })),
     redo: async () => connection && settle(await connection.send({ type: 'redo' })),
 
-    addEffect: (key, trigger) =>
-      set((s) => {
-        const list = s.effects[key] ?? [];
-        if (!list.every((a) => canCombineTriggers(a.trigger, trigger))) return s;
-        return { effects: { ...s.effects, [key]: [...list, defaultEffect(trigger)] } };
-      }),
+    // The Effects panel edits the selected element's real Motion props. `key` is unused:
+    // the panel always works on the selection.
+    addEffect: (_key, trigger) => {
+      if (selectedEffects(get()).every((a) => canCombineTriggers(a.trigger, trigger))) {
+        void get().run({ kind: 'setAnimation', animation: defaultEffect(trigger) });
+      }
+    },
 
-    applyPreset: (key, index, presetId) =>
-      set((s) => {
-        const preset = BUILT_IN_PRESETS.find((p) => p.id === presetId);
-        if (!preset) return s;
-        // A preset supplies the states and timing; the effect keeps its own trigger options.
-        return {
-          effects: patchEffect(s.effects, key, index, (a) => {
-            const { from: _from, ...rest } = a;
-            const { from, to, transition } = preset.animation;
-            return { ...rest, ...(from ? { from } : {}), to, transition };
-          }),
-        };
-      }),
+    applyPreset: (_key, index, presetId) => {
+      const effect = selectedEffects(get())[index];
+      const preset = BUILT_IN_PRESETS.find((p) => p.id === presetId);
+      if (!effect || !preset) return;
+      // A preset supplies the states and timing; the effect keeps its own trigger options.
+      const { from: _from, ...rest } = effect;
+      const { from, to, transition } = preset.animation;
+      void get().run({
+        kind: 'setAnimation',
+        animation: { ...rest, ...(from ? { from } : {}), to, transition },
+      });
+    },
 
-    setTransition: (key, index, transition) =>
-      set((s) => ({ effects: patchEffect(s.effects, key, index, (a) => ({ ...a, transition })) })),
+    setTransition: (_key, index, transition) => {
+      const effect = selectedEffects(get())[index];
+      if (!effect) return;
+      // Show the value at once; write the file once the control has been still for 150 ms,
+      // so dragging a slider is one edit and one undo step.
+      set({ transitionDraft: { trigger: effect.trigger, transition } });
+      clearTimeout(draftTimer);
+      draftTimer = setTimeout(() => {
+        void get()
+          .run({ kind: 'setAnimation', animation: { ...effect, transition } })
+          .finally(() => set({ transitionDraft: null }));
+      }, 150);
+    },
 
-    removeEffect: (key, index) =>
-      set((s) => ({
-        effects: { ...s.effects, [key]: (s.effects[key] ?? []).filter((_, i) => i !== index) },
-      })),
+    removeEffect: (_key, index) => {
+      const effect = selectedEffects(get())[index];
+      if (effect)
+        void get().run({ kind: 'setAnimation', animation: null, trigger: effect.trigger });
+    },
   };
 });

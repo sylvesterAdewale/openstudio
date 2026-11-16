@@ -379,6 +379,101 @@ try {
   );
   await shot('canvas-select');
 
+  console.log('Effects: real Motion code');
+  await row('section').click();
+  const fileHas = async (text) => {
+    for (let i = 0; i < 80; i++) {
+      if (readFileSync(pageFile, 'utf8').includes(text)) return true;
+      await page.waitForTimeout(100);
+    }
+    return false;
+  };
+  await page.getByRole('button', { name: 'Add effect' }).click();
+  await page.getByRole('button', { name: 'In view', exact: true }).click();
+  const animated = original
+    .replace(
+      "import { Hero } from '@/components/Hero';\n",
+      "import { Hero } from '@/components/Hero';\nimport * as motion from 'motion/react-client';\n",
+    )
+    .replace(
+      '      <section className="grid gap-4 md:grid-cols-3">',
+      [
+        '      <motion.section',
+        '        className="grid gap-4 md:grid-cols-3"',
+        '        initial={{ opacity: 0, y: 24 }}',
+        '        whileInView={{ opacity: 1, y: 0 }}',
+        '        viewport={{ once: true, amount: 0.3 }}',
+        "        transition={{ type: 'spring', duration: 0.6, bounce: 0.2 }}",
+        '      >',
+      ].join('\n'),
+    )
+    .replace('      </section>', '      </motion.section>');
+  const wrote = await fileBecomes(animated);
+  check(
+    'adding In view writes the import, motion.section and its props, formatted',
+    wrote,
+    wrote
+      ? ''
+      : readFileSync(pageFile, 'utf8')
+          .split('\n')
+          .filter((l) => /motion|initial|whileInView|viewport|transition/.test(l))
+          .join(' | '),
+  );
+  await page.getByRole('heading', { name: 'motion.section' }).waitFor({ timeout: 15000 });
+  check('the selection follows the element under its new name', true);
+  await page.waitForFunction(
+    () => {
+      const el = document
+        .querySelector('iframe[title="Desktop preview"]')
+        ?.contentDocument?.querySelector('main > section.grid');
+      return !!el && el.getAttribute('style') !== null && getComputedStyle(el).opacity === '1';
+    },
+    null,
+    { timeout: 30000 },
+  );
+  check('the page runs it: Motion drives the element and it ends fully visible', true);
+
+  await page.getByRole('button', { name: 'Fade', exact: true }).click();
+  check(
+    'a preset rewrites the states and timing in place',
+    (await fileHas('initial={{ opacity: 0 }}')) &&
+      (await fileHas("transition={{ type: 'tween', duration: 0.5, ease: 'easeOut' }}")) &&
+      !readFileSync(pageFile, 'utf8').includes('y: 24'),
+  );
+  await page.getByRole('button', { name: 'Add effect' }).click();
+  await page.getByRole('button', { name: 'Hover', exact: true }).click();
+  check(
+    'a hover effect is added beside it with its own transition',
+    await fileHas(
+      "whileHover={{ scale: 1.04, transition: { type: 'spring', duration: 0.6, bounce: 0.2 } }}",
+    ),
+  );
+  const effectLines = readFileSync(pageFile, 'utf8')
+    .split('\n')
+    .filter((l) => /^ {8}(initial|whileInView|viewport|whileHover|transition)=/.test(l));
+  check(
+    'props are in the fixed order',
+    effectLines.map((l) => l.trim().split('=')[0]).join(' ') ===
+      'initial whileInView viewport whileHover transition',
+  );
+
+  await page.getByRole('button', { name: 'Remove Hover effect' }).click();
+  // Wait for the hover prop to leave the file, then look at what remains.
+  for (let i = 0; i < 80 && readFileSync(pageFile, 'utf8').includes('whileHover'); i++) {
+    await page.waitForTimeout(100);
+  }
+  const afterRemove = readFileSync(pageFile, 'utf8');
+  check(
+    'removing one effect leaves the other',
+    !afterRemove.includes('whileHover') && afterRemove.includes('whileInView'),
+  );
+  await page.getByRole('button', { name: 'Remove In view effect' }).click();
+  check(
+    'removing the last effect restores the file byte for byte, import included',
+    await fileBecomes(original),
+  );
+  await page.getByRole('heading', { name: 'section', exact: true }).waitFor({ timeout: 15000 });
+
   console.log('Code panel and wrap');
   await row('Counter').click();
   const counterAt = original.slice(0, original.indexOf('<Counter')).split('\n').length;

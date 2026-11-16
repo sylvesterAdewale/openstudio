@@ -154,3 +154,28 @@ describe('properties', () => {
     );
   });
 });
+
+describe('touching splices', () => {
+  // Regression: removing two neighbouring props and writing new ones in their place made
+  // an undo with two insertions at one offset, which validateSplices rightly refuses.
+  it('undo works when deletions and an insertion touch', () => {
+    const code = '<a x={1} y={2} z="k">';
+    const splices: Splice[] = [
+      { start: 2, end: 2, text: ' n={0}' },
+      { start: 2, end: 8, text: '' },
+      { start: 8, end: 14, text: '' },
+    ];
+    const { code: edited, inverse } = applySplices(code, splices);
+    expect(edited).toBe('<a n={0} z="k">');
+    expect(inverse).toHaveLength(1);
+    expect(applySplices(edited, inverse).code).toBe(code);
+  });
+
+  it('still keeps separate edits separate', () => {
+    const { inverse } = applySplices('abcdef', [
+      { start: 0, end: 1, text: 'X' },
+      { start: 3, end: 4, text: 'Y' },
+    ]);
+    expect(inverse).toHaveLength(2);
+  });
+});

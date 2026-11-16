@@ -1,0 +1,215 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  applySplices,
+  BUILT_IN_PRESETS,
+  isRejection,
+  type Animation,
+  type NodeRef,
+} from '@openstudio/core';
+import { describe, expect, it } from 'vitest';
+import {
+  allNodes,
+  applyOp,
+  findByPath,
+  motionProps,
+  parseSource,
+  readAnimations,
+  type NextNode,
+  type NextSourceTree,
+} from '../src/index.js';
+
+const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'fixtures');
+const refOf = (tree: NextSourceTree, node: NextNode): NodeRef => ({
+  fileId: tree.fileId,
+  start: node.range.start,
+  jsxPath: node.jsxPath,
+  contentHash: tree.contentHash,
+});
+const page = (tag: string) => `export default function Page() {\n  return ${tag};\n}\n`;
+const read = (tag: string) => {
+  const tree = parseSource('app/page.tsx', page(tag));
+  return readAnimations(tree, findByPath(tree, [0, 0])!);
+};
+
+describe('emit, read, emit', () => {
+  const outputs = readdirSync(FIXTURES).filter((d) => d.startsWith('setAnimation-'));
+
+  it.each(outputs)(
+    '%s: what was written reads back, and writing it again changes nothing',
+    (name) => {
+      const code = readFileSync(path.join(FIXTURES, name, 'output.tsx'), 'utf8');
+      const tree = parseSource('app/page.tsx', code);
+      for (const node of allNodes(tree)) {
+        const result = readAnimations(tree, node);
+        expect(result.custom, `${name} <${node.name}>`).toBe(false);
+        for (const animation of result.effects) {
+          const splices = applyOp(tree, {
+            kind: 'setAnimation',
+            target: refOf(tree, node),
+            animation,
+          });
+          expect(splices, `${name} <${node.name}> ${animation.trigger}`).toEqual([]);
+        }
+      }
+    },
+  );
+
+  it('round-trips every built-in preset byte for byte', () => {
+    for (const preset of BUILT_IN_PRESETS) {
+      const start = parseSource('app/page.tsx', page('<div className="box" />'));
+      const first = applyOp(start, {
+        kind: 'setAnimation',
+        target: refOf(start, findByPath(start, [0, 0])!),
+        animation: preset.animation,
+      });
+      if (isRejection(first)) throw new Error(`${preset.id}: ${first.message}`);
+      const once = applySplices(start.code, first).code;
+
+      const tree = parseSource('app/page.tsx', once);
+      expect(tree.syntaxError, preset.id).toBeUndefined();
+      const node = [...allNodes(tree)].find((n) => n.name === 'motion.div')!;
+      const back = readAnimations(tree, node);
+      expect(back, preset.id).toEqual({ effects: [preset.animation], custom: false });
+
+      // Removing it restores the original file exactly.
+      const removed = applyOp(tree, {
+        kind: 'setAnimation',
+        target: refOf(tree, node),
+        animation: null,
+      });
+      if (isRejection(removed)) throw new Error(removed.message);
+      expect(applySplices(once, removed).code, preset.id).toBe(start.code);
+    }
+  });
+});
+
+describe('motionProps', () => {
+  it('writes props, keyframe keys and transition keys in a fixed order', () => {
+    const hover: Animation = {
+      trigger: 'hover',
+      to: { borderRadius: 8, opacity: 0.5, x: 1 },
+      transition: { type: 'spring', bounce: 0, duration: 0.3 },
+    };
+    const entrance: Animation = {
+      trigger: 'appear',
+      to: { y: 0, opacity: 1 },
+      from: { y: 10, opacity: 0 },
+      transition: { type: 'tween', ease: 'linear', duration: 1 },
+    };
+    expect(motionProps([hover, entrance])).toEqual([
+      ['initial', '{ opacity: 0, y: 10 }'],
+      ['animate', '{ opacity: 1, y: 0 }'],
+      [
+        'whileHover',
+        '{ opacity: 0.5, x: 1, borderRadius: 8, transition: { type: "spring", duration: 0.3, bounce: 0 } }',
+      ],
+      ['transition', '{ type: "tween", duration: 1, ease: "linear" }'],
+    ]);
+  });
+});
+
+describe('readAnimations', () => {
+  it('reads hand-written Motion props made of literals', () => {
+    expect(
+      read(
+        '<motion.div initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.4, ease: "easeOut" }} />',
+      ),
+    ).toEqual({
+      custom: false,
+      effects: [
+        {
+          trigger: 'appear',
+          from: { opacity: 0, x: -20 },
+          to: { opacity: 1, x: 0 },
+          transition: { type: 'tween', duration: 0.4, ease: 'easeOut' },
+        },
+      ],
+    });
+    expect(
+      read(
+        '<motion.div animate={{ rotate: 360 }} transition={{ type: "tween", duration: 2, ease: "linear", repeat: Infinity }} />',
+      ).effects[0],
+    ).toMatchObject({
+      trigger: 'loop',
+      loop: { repeatType: 'loop' },
+    });
+  });
+
+  it('treats anything it does not fully understand as custom, never guessing', () => {
+    for (const tag of [
+      '<motion.div animate={{ opacity: visible ? 1 : 0 }} transition={{ type: "spring", duration: 0.6, bounce: 0.2 }} />', // state
+      '<motion.div animate={controls} />', // a variable
+      '<motion.div style={{ x }} />', // a motion value
+      '<motion.div variants={list} initial="hidden" animate="visible" />', // variants
+      '<motion.div whileHover={{ scale: 1.1 }} />', // no transition to round-trip
+      '<motion.div animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ type: "spring", duration: 0.6, bounce: 0.2 }} />',
+      '<motion.div animate={{ wobble: 3 }} transition={{ type: "spring", duration: 0.6, bounce: 0.2 }} />', // unknown key
+      '<motion.div animate={{ opacity: 1 }} transition={{ type: "inertia" }} />',
+      '<motion.div animate={{ opacity: 1 }} transition={{ type: "spring", stiffness: 300, damping: 20 }} />',
+      '<motion.div {...props} />',
+      '<motion.div initial={{ opacity: 0 }} />', // an initial with nothing to animate to
+    ]) {
+      expect(read(tag), tag).toEqual({ effects: [], custom: true });
+    }
+  });
+
+  it('has nothing to say about elements that are not motion elements', () => {
+    expect(read('<div className="x" />')).toEqual({ effects: [], custom: false });
+    expect(read('<motion.div className="x" />')).toEqual({ effects: [], custom: false });
+  });
+});
+
+describe('setAnimation refusals', () => {
+  const fade = BUILT_IN_PRESETS[0]!.animation;
+  const apply = (tag: string, animation: Animation | null) => {
+    const tree = parseSource('app/page.tsx', page(tag));
+    return applyOp(tree, {
+      kind: 'setAnimation',
+      target: refOf(tree, findByPath(tree, [0, 0])!),
+      animation,
+    });
+  };
+
+  it('never rewrites hand-written animation code', () => {
+    expect(apply('<motion.div animate={controls} />', fade)).toMatchObject({
+      rejected: true,
+      reason: 'locked',
+    });
+    expect(apply('<motion.div animate={controls} />', null)).toMatchObject({
+      rejected: true,
+      reason: 'locked',
+    });
+  });
+
+  it('refuses an entrance and a loop on one element, and what is not built yet', () => {
+    const loop = BUILT_IN_PRESETS.find((p) => p.id === 'float-loop')!.animation;
+    expect(
+      apply(
+        '<motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ type: "tween", duration: 0.5, ease: "easeOut" }} />',
+        loop,
+      ),
+    ).toMatchObject({ rejected: true, reason: 'unsupported' });
+    expect(apply('<Card />', fade)).toMatchObject({ rejected: true, reason: 'unsupported' });
+    expect(apply('<div />', { ...fade, stagger: { each: 0.1 } })).toMatchObject({
+      rejected: true,
+      reason: 'unsupported',
+    });
+  });
+
+  it('keeps the import while another element in the file still uses motion', () => {
+    const code = `import * as motion from "motion/react-client";\n\n${page('<main><motion.h1 animate={{ opacity: 1 }} transition={{ type: "spring", duration: 0.6, bounce: 0.2 }}>A</motion.h1><motion.p animate={{ opacity: 1 }} transition={{ type: "spring", duration: 0.6, bounce: 0.2 }}>B</motion.p></main>')}`;
+    const tree = parseSource('app/page.tsx', code);
+    const h1 = [...allNodes(tree)].find((n) => n.name === 'motion.h1')!;
+    const splices = applyOp(tree, {
+      kind: 'setAnimation',
+      target: refOf(tree, h1),
+      animation: null,
+    });
+    if (isRejection(splices)) throw new Error(splices.message);
+    const out = applySplices(code, splices).code;
+    expect(out).toContain('import * as motion from "motion/react-client";');
+    expect(out).toContain('<h1>A</h1><motion.p');
+  });
+});

@@ -65,6 +65,7 @@ async function rewrap(
   file: string,
   code: string,
   node: NextNode,
+  always: boolean,
 ): Promise<Splice | undefined> {
   const lineStart = code.lastIndexOf('\n', node.range.start - 1) + 1;
   const indent = code.slice(lineStart, node.range.start);
@@ -92,7 +93,7 @@ async function rewrap(
   const tooLong = (indent + region)
     .split('\n')
     .some((line) => line.replace(/\r$/, '').length > limit);
-  if (!tooLong) return undefined;
+  if (!tooLong && !always) return undefined;
 
   let text = lines.join('\n');
   if (!whole) {
@@ -120,17 +121,35 @@ export async function tidy(
   code: string,
   splices: Splice[],
   nodeStart: number,
+  /** Format the element even if it fits: used when its props were rewritten wholesale. */
+  always = false,
 ): Promise<Splice[]> {
   try {
     const edited = applySplices(code, splices).code;
     const tree = parseSource(file, edited);
     const node = tree.syntaxError ? undefined : findByStart(tree, mapOffset(nodeStart, splices));
     if (!node) return splices;
-    const extra = await rewrap(root, file, edited, node);
+    const extra = await rewrap(root, file, edited, node, always);
     if (!extra) return splices;
     const final = applySplices(edited, [extra]).code;
     if (parseSource(file, final).syntaxError) return splices;
-    return diffSplice(code, final);
+
+    // Express the result against the original text: the op's splices that fall outside the
+    // re-wrapped region stay as they are (an added import above, a renamed closing tag
+    // below); everything inside it becomes one splice that starts at the element.
+    const sorted = [...splices].sort((a, b) => a.start - b.start);
+    const before: Splice[] = [];
+    const after: Splice[] = [];
+    let shift = 0; // edited offset minus original offset, for text before the region's end
+    for (const s of sorted) {
+      if (s.start + shift >= extra.end) {
+        after.push(s);
+        continue;
+      }
+      if (s.start < nodeStart) before.push(s);
+      shift += s.text.length - (s.end - s.start);
+    }
+    return [...before, { start: nodeStart, end: extra.end - shift, text: extra.text }, ...after];
   } catch {
     return splices;
   }

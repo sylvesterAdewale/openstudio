@@ -70,11 +70,16 @@ function NodeInspector({ found, stableKey }: { found: Located; stableKey: string
       {node.classes !== null && editability.classes && <StyleSections found={found} />}
       <ClassesSection found={found} />
 
-      <EffectsSection nodeId={stableKey} />
-      <p className="px-4 py-3 text-fg-3">
-        Effects are a preview of the panel only: they are not written to your files until the
-        animation phase.
-      </p>
+      {node.animationLocked ? (
+        <Section title="Effects">
+          <p className="text-fg-3">
+            This element has hand-written animation code. OpenStudio will not rewrite it; edit it in
+            your code editor.
+          </p>
+        </Section>
+      ) : (
+        <EffectsSection nodeId={stableKey} />
+      )}
 
       <CodeSection id={node.id} version={file.contentHash} />
 

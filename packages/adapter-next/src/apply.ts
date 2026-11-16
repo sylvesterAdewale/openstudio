@@ -14,6 +14,7 @@ import {
   type NextNode,
   type NextSourceTree,
 } from './parse.js';
+import { setAnimation } from './motion.js';
 import { collectImports, escapeJsxText, printAttribute, printNewNode } from './print.js';
 
 /** Compiles one edit op to text splices against `tree.code`, or says why it cannot. */
@@ -52,6 +53,10 @@ export function applyOp(
       return withTarget(tree, op.target, (node) => remove(tree, node));
     case 'duplicate':
       return withTarget(tree, op.target, (node) => duplicate(tree, node));
+    case 'setAnimation':
+      return withTarget(tree, op.target, (node) =>
+        setAnimation(tree, node, op.animation, op.trigger),
+      );
     case 'wrap': {
       const nodes: NextNode[] = [];
       for (const ref of op.targets) {

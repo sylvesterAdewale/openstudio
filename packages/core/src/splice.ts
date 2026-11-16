@@ -49,8 +49,26 @@ export type SpliceResult = {
   inverse: Splice[];
 };
 
+/**
+ * Joins splices that touch (one ends exactly where the next begins) into one. The result
+ * is the same text, but its inverse is a single splice: without this, two neighbouring
+ * deletions would undo as two insertions at the same offset, whose order is ambiguous.
+ */
+function coalesce(sorted: Splice[]): Splice[] {
+  const out: Splice[] = [];
+  for (const s of sorted) {
+    const last = out.at(-1);
+    if (last && last.end === s.start) {
+      out[out.length - 1] = { start: last.start, end: s.end, text: last.text + s.text };
+    } else {
+      out.push(s);
+    }
+  }
+  return out;
+}
+
 export function applySplices(code: string, splices: readonly Splice[]): SpliceResult {
-  const sorted = validateSplices(code, splices);
+  const sorted = coalesce(validateSplices(code, splices));
 
   let out = '';
   let cursor = 0;

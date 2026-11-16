@@ -170,3 +170,67 @@ describe('diffSplice', () => {
     expect(diffSplice('aaa', 'aa')).toEqual([{ start: 2, end: 3, text: '' }]);
   });
 });
+
+describe('animation edits', () => {
+  const fadeUp = {
+    trigger: 'inView',
+    from: { opacity: 0, y: 24 },
+    to: { opacity: 1, y: 0 },
+    transition: { type: 'spring', duration: 0.6, bounce: 0.2 },
+    viewport: { once: true, amount: 0.3 },
+  } as const;
+
+  it('writes Motion props one per line, and removing them restores the file exactly', async () => {
+    const added = await project.applyOp('1', {
+      kind: 'setAnimation',
+      target: await refTo('section'),
+      animation: fadeUp,
+    });
+    expect(added.type).toBe('applied');
+    expect(await disk()).toBe(
+      'import * as motion from "motion/react-client";\n\n' +
+        PAGE.replace(
+          '      <section id="features" className="grid gap-4">',
+          [
+            '      <motion.section',
+            '        id="features"',
+            '        className="grid gap-4"',
+            '        initial={{ opacity: 0, y: 24 }}',
+            '        whileInView={{ opacity: 1, y: 0 }}',
+            '        viewport={{ once: true, amount: 0.3 }}',
+            '        transition={{ type: "spring", duration: 0.6, bounce: 0.2 }}',
+            '      >',
+          ].join('\n'),
+        ).replace('      </section>', '      </motion.section>'),
+    );
+    expect(await prettierAccepts()).toBe(true);
+    // The reply points at the element under its new name.
+    if (added.type === 'applied') {
+      expect((await disk()).slice(added.remapped[0]!.to.start).startsWith('<motion.section')).toBe(
+        true,
+      );
+    }
+
+    const outline = (await project.outline('/'))![0]!;
+    const section = outline.components[0]!.roots[0]!.children[1]!;
+    expect(section).toMatchObject({
+      name: 'motion.section',
+      effects: [fadeUp],
+      animationLocked: false,
+    });
+
+    const removed = await project.applyOp('2', {
+      kind: 'setAnimation',
+      target: await refTo('motion.section'),
+      animation: null,
+    });
+    expect(removed.type).toBe('applied');
+    expect(await disk()).toBe(PAGE);
+
+    // And undo brings the animated version back, then away again.
+    expect((await project.undo('3')).type).toBe('applied');
+    expect(await disk()).toContain('<motion.section');
+    expect((await project.undo('4')).type).toBe('applied');
+    expect(await disk()).toBe(PAGE);
+  });
+});

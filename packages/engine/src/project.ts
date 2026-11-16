@@ -12,6 +12,7 @@ import {
   type Rejection,
   type Route,
   type ServerMessage,
+  type Animation,
   type Splice,
 } from '@openstudio/core';
 import {
@@ -23,6 +24,7 @@ import {
   findByStart,
   hashContent,
   parseSource,
+  readAnimations,
   resolveWritable,
   printNewNode,
   type InstanceIndex,
@@ -44,6 +46,10 @@ export type OutlineNode = {
   classes: string[] | null;
   /** How many meaningful children it has in source (elements, text, expressions). */
   slots: number;
+  /** The effects written on this element, read back from its Motion props. */
+  effects: Animation[];
+  /** It has animation code the studio cannot describe, and so will not rewrite. */
+  animationLocked: boolean;
   children: OutlineNode[];
 };
 export type OutlineFile = {
@@ -183,11 +189,23 @@ export class Project {
     // element, and nothing else.
     const editedStart = located[0]?.start;
     if (
-      (op.kind === 'setClasses' || op.kind === 'setProp' || op.kind === 'setText') &&
+      (op.kind === 'setClasses' ||
+        op.kind === 'setProp' ||
+        op.kind === 'setText' ||
+        op.kind === 'setAnimation') &&
       editedStart !== undefined &&
       splices.length > 0
     ) {
-      splices = await tidy(this.root, file, tree.code, splices, editedStart);
+      // Animation props are written as a block, so the tag is always laid out afresh:
+      // adding effects spreads it over lines, and removing them brings it back to one.
+      splices = await tidy(
+        this.root,
+        file,
+        tree.code,
+        splices,
+        editedStart,
+        op.kind === 'setAnimation',
+      );
     }
     const reply = await this.write(id, file, tree.contentHash, splices, located);
     if (reply.type === 'applied' && op.kind === 'move') {
@@ -335,6 +353,8 @@ export class Project {
       jsxPath: node.jsxPath,
       editability: node.editability,
       slots: node.slots.length,
+      effects: readAnimations(tree, node).effects,
+      animationLocked: readAnimations(tree, node).custom,
       classes: node.classSegments
         ? node.classSegments.flatMap((r) =>
             tree.code.slice(r.start, r.end).split(/\s+/).filter(Boolean),

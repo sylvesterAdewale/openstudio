@@ -1,0 +1,21 @@
+{
+  "kind": "setAnimation",
+  "target": {
+    "jsxPath": [
+      0,
+      0,
+      0
+    ]
+  },
+  "animation": {
+    "trigger": "hover",
+    "to": {
+      "scale": 1.04
+    },
+    "transition": {
+      "type": "spring",
+      "duration": 0.3,
+      "bounce": 0
+    }
+  }
+}
