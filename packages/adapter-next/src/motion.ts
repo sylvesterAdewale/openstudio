@@ -111,17 +111,20 @@ export function motionProps(effects: readonly Animation[]): [string, string][] {
         name,
         obj([
           ...keyframeEntries(effect.to),
-          ['transition', obj(transitionEntries(effect.transition))],
+          // No transition written means none wanted: Motion's default timing applies.
+          ...(effect.transition
+            ? ([['transition', obj(transitionEntries(effect.transition))]] as [string, string][])
+            : []),
         ]),
       ]);
     }
   }
-  if (entrance) out.push(['transition', obj(transitionEntries(entrance.transition))]);
+  if (entrance) out.push(['transition', obj(transitionEntries(entrance.transition!))]);
   else if (loop) {
     out.push([
       'transition',
       obj([
-        ...transitionEntries(loop.transition),
+        ...transitionEntries(loop.transition!),
         ['repeat', 'Infinity'],
         ['repeatType', str(loop.loop?.repeatType ?? 'loop')],
         ...(loop.loop?.repeatDelay
@@ -284,6 +287,10 @@ export function readAnimations(tree: NextSourceTree, node: NextNode): ReadResult
       if (gesture === undefined) continue;
       if (!isRecord(gesture)) throw new NotLiteral();
       const { transition: own, ...to } = gesture;
+      if (own === undefined) {
+        effects.push({ trigger, to } as Animation);
+        continue;
+      }
       const t = toTransition(own);
       if (t.repeat !== undefined) throw new NotLiteral();
       effects.push({ trigger, to, transition: t.transition } as Animation);

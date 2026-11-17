@@ -2,6 +2,7 @@ import { ChevronRight } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { fit, frameToScreen, zoomAt, type Box, type Point } from '../canvas/coords.js';
 import { computeDrop, draggableAt, type Drop, type DropMemory } from '../canvas/drag.js';
+import { ensureMotion } from '../canvas/preview.js';
 import { locate, useStudio, type Breakpoint } from '../store.js';
 import { cx } from '../ui.js';
 
@@ -122,6 +123,7 @@ export function Canvas() {
   const attach = (frame: (typeof FRAMES)[number], iframe: HTMLIFrameElement) => {
     const doc = iframe.contentDocument;
     if (!doc) return;
+    ensureMotion(doc);
     // Elements in the frame belong to the frame's own realm, so `instanceof Element` from
     // this window is false for them (ADR-004). Check for the method instead.
     const idOf = (target: EventTarget | null) => {

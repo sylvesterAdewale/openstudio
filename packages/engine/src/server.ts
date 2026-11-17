@@ -90,6 +90,7 @@ export async function startEngine(options: EngineOptions): Promise<Engine> {
           send(res, 500, { error: String(error) }),
         );
       }
+      if (url.pathname === `${BASE}/preview/motion.js`) return servePreviewMotion(root, res);
       return serveStudio(url.pathname, res, options.studioDir);
     }
     proxyRequest(req, res, target);
@@ -264,6 +265,32 @@ async function api(url: URL, res: ServerResponse, project: Project): Promise<voi
     default:
       return send(res, 404, { error: 'Unknown endpoint' });
   }
+}
+
+/**
+ * The project's own Motion build, for live preview inside the app frames. Using the
+ * project's copy means the preview runs the same code the page will.
+ */
+function servePreviewMotion(root: string, res: ServerResponse): void {
+  let file: string | undefined;
+  try {
+    const manifest = createRequire(path.join(root, 'package.json')).resolve('motion/package.json');
+    file = path.join(path.dirname(manifest), 'dist', 'motion.js');
+  } catch {
+    file = undefined;
+  }
+  if (!file || !existsSync(file)) {
+    res.writeHead(404, { 'content-type': 'text/javascript; charset=utf-8' });
+    res.end(
+      '// OpenStudio: "motion" is not installed in this project, so effects cannot be previewed.',
+    );
+    return;
+  }
+  res.writeHead(200, {
+    'content-type': 'text/javascript; charset=utf-8',
+    'cache-control': 'no-store',
+  });
+  createReadStream(file).pipe(res);
 }
 
 function serveStudio(pathname: string, res: ServerResponse, studioDir: string | undefined): void {

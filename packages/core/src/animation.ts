@@ -80,39 +80,45 @@ export const TransitionSchema = z.discriminatedUnion('type', [
 ]);
 export type Transition = z.infer<typeof TransitionSchema>;
 
-export const AnimationSchema = z.object({
-  trigger: TriggerSchema,
-  /** Start state (`initial`). */
-  from: KeyframeSchema.optional(),
-  /** End state. */
-  to: KeyframeSchema,
-  transition: TransitionSchema,
-  viewport: z
-    .object({
-      once: z.boolean(),
-      amount: z.union([z.number().min(0).max(1), z.enum(['some', 'all'])]),
-      margin: z.string().optional(),
-    })
-    .optional(),
-  loop: z
-    .object({
-      repeatType: z.enum(['loop', 'reverse', 'mirror']),
-      repeatDelay: z.number().nonnegative().optional(),
-    })
-    .optional(),
-  scroll: z
-    .object({
-      offset: z.tuple([z.string(), z.string()]),
-      range: z.tuple([z.number(), z.number()]),
-    })
-    .optional(),
-  stagger: z
-    .object({
-      each: z.number().nonnegative(),
-      from: z.enum(['first', 'last', 'center']).optional(),
-    })
-    .optional(),
-});
+export const AnimationSchema = z
+  .object({
+    trigger: TriggerSchema,
+    /** Start state (`initial`). */
+    from: KeyframeSchema.optional(),
+    /** End state. */
+    to: KeyframeSchema,
+    /** Required for entrances and loops. A hover or press may leave timing to Motion. */
+    transition: TransitionSchema.optional(),
+    viewport: z
+      .object({
+        once: z.boolean(),
+        amount: z.union([z.number().min(0).max(1), z.enum(['some', 'all'])]),
+        margin: z.string().optional(),
+      })
+      .optional(),
+    loop: z
+      .object({
+        repeatType: z.enum(['loop', 'reverse', 'mirror']),
+        repeatDelay: z.number().nonnegative().optional(),
+      })
+      .optional(),
+    scroll: z
+      .object({
+        offset: z.tuple([z.string(), z.string()]),
+        range: z.tuple([z.number(), z.number()]),
+      })
+      .optional(),
+    stagger: z
+      .object({
+        each: z.number().nonnegative(),
+        from: z.enum(['first', 'last', 'center']).optional(),
+      })
+      .optional(),
+  })
+  .refine((a) => a.transition !== undefined || a.trigger === 'hover' || a.trigger === 'press', {
+    message: 'Only hover and press effects can omit the transition',
+    path: ['transition'],
+  });
 export type Animation = z.infer<typeof AnimationSchema>;
 
 /** What `motion.read` returns for code the reader does not fully understand. */
@@ -140,4 +146,26 @@ export function canCombineTriggers(a: Trigger, b: Trigger): boolean {
   const ga = TRIGGER_GROUP[a];
   const gb = TRIGGER_GROUP[b];
   return ga === 'gesture' || gb === 'gesture';
+}
+
+/**
+ * An effect's timing as the options object Motion takes, in seconds, with keys in the
+ * order the generated code writes them. The live preview passes this straight to Motion and
+ * the codegen is tested against it, so the preview and the written code cannot drift apart.
+ */
+export function motionTransition(effect: Pick<Animation, 'transition' | 'loop' | 'trigger'>) {
+  const t = effect.transition;
+  if (!t) return {};
+  const delay = t.delay ? { delay: t.delay } : {};
+  const base =
+    t.type === 'spring'
+      ? { type: 'spring' as const, duration: t.duration, bounce: t.bounce, ...delay }
+      : { type: 'tween' as const, duration: t.duration, ...delay, ease: t.ease };
+  if (effect.trigger !== 'loop') return base;
+  return {
+    ...base,
+    repeat: Infinity,
+    repeatType: effect.loop?.repeatType ?? 'loop',
+    ...(effect.loop?.repeatDelay ? { repeatDelay: effect.loop.repeatDelay } : {}),
+  };
 }

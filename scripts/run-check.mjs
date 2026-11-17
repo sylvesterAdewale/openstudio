@@ -24,7 +24,10 @@ mkdirSync(logs, { recursive: true });
 const last = path.join(logs, `${name}.last.log`);
 const log = createWriteStream(last);
 
-const child = spawn(process.execPath, [script, ...args], { cwd: repo, stdio: ['inherit', 'pipe', 'pipe'] });
+const child = spawn(process.execPath, [script, ...args], {
+  cwd: repo,
+  stdio: ['inherit', 'pipe', 'pipe'],
+});
 child.stdout.on('data', (chunk) => {
   process.stdout.write(chunk);
   log.write(chunk);

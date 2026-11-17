@@ -433,6 +433,51 @@ try {
   );
   check('the page runs it: Motion drives the element and it ends fully visible', true);
 
+  // Live preview: the frame's own Motion replays the effect on the real element.
+  const target = () =>
+    document
+      .querySelector('iframe[title="Desktop preview"]')
+      ?.contentDocument?.querySelector('main > section.grid');
+  await page.waitForFunction(
+    () => !!document.querySelector('iframe[title="Desktop preview"]')?.contentWindow?.Motion,
+    null,
+    { timeout: 20000 },
+  );
+  check("the project's own Motion is loaded into the frame for preview", true);
+  // How the element LOOKS (its computed style), which is what a preview must preserve.
+  const look = `(() => { const c = getComputedStyle((${target})()); return c.opacity + ' | ' + c.transform; })()`;
+  // Wait for the entrance spring to come fully to rest before taking the "before" picture.
+  let lookBefore = await page.evaluate(look);
+  for (let still = 0; still < 6;) {
+    await page.waitForTimeout(150);
+    const now = await page.evaluate(look);
+    still = now === lookBefore ? still + 1 : 0;
+    lookBefore = now;
+  }
+  await page.getByRole('button', { name: 'Replay In view effect' }).click();
+  const dipped = await page
+    .waitForFunction(`Number(getComputedStyle((${target})()).opacity) < 0.9`, null, {
+      timeout: 3000,
+      polling: 'raf',
+    })
+    .then(
+      () => true,
+      () => false,
+    );
+  check('Replay plays the effect on the real element (it starts from transparent)', dipped);
+  let lookAfter = '';
+  for (let i = 0; i < 80; i++) {
+    await page.waitForTimeout(100);
+    lookAfter = await page.evaluate(look);
+    if (lookAfter === lookBefore && i > 12) break;
+  }
+  check(
+    'and leaves the element looking exactly as it did',
+    lookAfter === lookBefore && lookBefore.startsWith('1 |'),
+    `${lookBefore} -> ${lookAfter}`,
+  );
+  check('previewing writes nothing to the file', readFileSync(pageFile, 'utf8') === animated);
+
   await page.getByRole('button', { name: 'Fade', exact: true }).click();
   check(
     'a preset rewrites the states and timing in place',

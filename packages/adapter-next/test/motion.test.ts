@@ -8,6 +8,7 @@ import {
   type Animation,
   type NodeRef,
 } from '@openstudio/core';
+import { motionTransition } from '@openstudio/core';
 import { describe, expect, it } from 'vitest';
 import {
   allNodes,
@@ -143,7 +144,6 @@ describe('readAnimations', () => {
       '<motion.div animate={controls} />', // a variable
       '<motion.div style={{ x }} />', // a motion value
       '<motion.div variants={list} initial="hidden" animate="visible" />', // variants
-      '<motion.div whileHover={{ scale: 1.1 }} />', // no transition to round-trip
       '<motion.div animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ type: "spring", duration: 0.6, bounce: 0.2 }} />',
       '<motion.div animate={{ wobble: 3 }} transition={{ type: "spring", duration: 0.6, bounce: 0.2 }} />', // unknown key
       '<motion.div animate={{ opacity: 1 }} transition={{ type: "inertia" }} />',
@@ -211,5 +211,48 @@ describe('setAnimation refusals', () => {
     const out = applySplices(code, splices).code;
     expect(out).toContain('import * as motion from "motion/react-client";');
     expect(out).toContain('<h1>A</h1><motion.p');
+  });
+});
+
+describe('gestures without a transition', () => {
+  // Decided 2026-11-16: common hand-written code like this must be editable, not "custom".
+  it('reads, and writes back unchanged', () => {
+    const tag = '<motion.button whileHover={{ scale: 1.1 }} whileTap={{ scale: 0.95 }} />';
+    const tree = parseSource('app/page.tsx', page(tag));
+    const node = findByPath(tree, [0, 0])!;
+    const back = readAnimations(tree, node);
+    expect(back).toEqual({
+      custom: false,
+      effects: [
+        { trigger: 'hover', to: { scale: 1.1 } },
+        { trigger: 'press', to: { scale: 0.95 } },
+      ],
+    });
+    for (const animation of back.effects) {
+      expect(applyOp(tree, { kind: 'setAnimation', target: refOf(tree, node), animation })).toEqual(
+        [],
+      );
+    }
+  });
+
+  it('is still required for entrances and loops', () => {
+    expect(read('<motion.div animate={{ opacity: 1 }} />')).toEqual({ effects: [], custom: true });
+  });
+});
+
+describe('preview and codegen agree', () => {
+  it('the written transition is exactly the object the preview passes to Motion', () => {
+    for (const preset of BUILT_IN_PRESETS) {
+      const written = motionProps([preset.animation]).find(([name]) => name === 'transition')![1];
+      const evaluated = new Function(`return (${written});`)();
+      expect(evaluated, preset.id).toEqual(motionTransition(preset.animation));
+    }
+    const hover: Animation = {
+      trigger: 'hover',
+      to: { scale: 1.1 },
+      transition: { type: 'tween', duration: 0.2, delay: 0.1, ease: [0.3, 0, 0.2, 1] },
+    };
+    const written = motionProps([hover])[0]![1];
+    expect(new Function(`return (${written});`)().transition).toEqual(motionTransition(hover));
   });
 });

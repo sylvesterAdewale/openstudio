@@ -13,6 +13,7 @@ import type { OutlineFile, OutlineNode } from '@openstudio/engine';
 import type { InstanceIndex } from '@openstudio/next';
 import { create } from 'zustand';
 import type { View } from './canvas/coords.js';
+import { replay } from './canvas/preview.js';
 import { api, connect, hasToken, type Connection } from './engine.js';
 
 export type Breakpoint = 'desktop' | 'tablet' | 'phone';
@@ -76,6 +77,8 @@ type StudioState = {
   applyPreset(key: string, index: number, presetId: string): void;
   setTransition(key: string, index: number, transition: Transition): void;
   removeEffect(key: string, index: number): void;
+  /** Plays the effect at `index` on the selected element, in the frames. */
+  replayEffect(index: number): void;
 };
 
 export type Located = { node: OutlineNode; file: OutlineFile; parent: OutlineNode | null };
@@ -400,12 +403,23 @@ export const useStudio = create<StudioState>((set, get) => {
       // Show the value at once; write the file once the control has been still for 150 ms,
       // so dragging a slider is one edit and one undo step.
       set({ transitionDraft: { trigger: effect.trigger, transition } });
+      // Replay at once with the new timing; the file is written a moment later.
+      const selected = get().selection;
+      if (selected) replay(selected.id, { ...effect, transition });
       clearTimeout(draftTimer);
       draftTimer = setTimeout(() => {
         void get()
           .run({ kind: 'setAnimation', animation: { ...effect, transition } })
           .finally(() => set({ transitionDraft: null }));
       }, 150);
+    },
+
+    replayEffect: (index) => {
+      const effect = selectedEffects(get())[index];
+      const selected = get().selection;
+      if (effect && selected && !replay(selected.id, effect)) {
+        notify('Preview is not ready: the page is still loading, or "motion" is not installed');
+      }
     },
 
     removeEffect: (_key, index) => {

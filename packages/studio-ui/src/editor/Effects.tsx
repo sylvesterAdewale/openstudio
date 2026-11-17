@@ -9,7 +9,7 @@ import {
   type Transition,
   type Trigger,
 } from '@openstudio/core';
-import { Plus, X } from 'lucide-react';
+import { Play, Plus, X } from 'lucide-react';
 import { useState } from 'react';
 import { availableTriggers, selectedEffects, useStudio } from '../store.js';
 import { cx, IconButton, NumberField, Row, Section, Segmented } from '../ui.js';
@@ -125,6 +125,12 @@ function EffectCard({
           <span className="truncate text-fg-3">{summary(effect)}</span>
         </button>
         <IconButton
+          label={`Replay ${TRIGGER_LABEL[effect.trigger]} effect`}
+          onClick={() => useStudio.getState().replayEffect(index)}
+        >
+          <Play size={11} />
+        </IconButton>
+        <IconButton
           label={`Remove ${TRIGGER_LABEL[effect.trigger]} effect`}
           onClick={() => removeEffect(nodeId, index)}
         >
@@ -161,7 +167,16 @@ function EffectCard({
             <StateChips state={effect.to} />
           </Row>
 
-          {effect.trigger !== 'scroll' && (
+          {effect.trigger !== 'scroll' && !transition && (
+            <button
+              type="button"
+              onClick={() => set({ type: 'spring', duration: 0.3, bounce: 0 })}
+              className="h-7 rounded-control bg-control px-2 text-left font-medium text-fg-2 hover:bg-control-hover hover:text-fg"
+            >
+              Uses Motion's default timing. Set timing…
+            </button>
+          )}
+          {effect.trigger !== 'scroll' && transition && (
             <>
               <Row label="Type">
                 <Segmented
@@ -230,6 +245,7 @@ function EffectCard({
 
 function summary(effect: Animation): string {
   const t = effect.transition;
+  if (!t) return 'Default timing';
   return t.type === 'spring' ? `Spring · ${t.duration}s` : `Ease · ${t.duration}s`;
 }
 
