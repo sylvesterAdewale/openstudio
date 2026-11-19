@@ -65,11 +65,7 @@ function NodeInspector({ found, stableKey }: { found: Located; stableKey: string
         </div>
       )}
 
-      {editability.text && <TextSection />}
-
-      {node.classes !== null && editability.classes && <StyleSections found={found} />}
-      <ClassesSection found={found} />
-
+      {/* Animation is what OpenStudio is for, so Effects comes first (decided 2026-11-19). */}
       {node.animationLocked ? (
         <Section title="Effects">
           <p className="text-fg-3">
@@ -80,6 +76,11 @@ function NodeInspector({ found, stableKey }: { found: Located; stableKey: string
       ) : (
         <EffectsSection nodeId={stableKey} />
       )}
+
+      {editability.text && <TextSection />}
+
+      {node.classes !== null && editability.classes && <StyleSections found={found} />}
+      <ClassesSection found={found} />
 
       <CodeSection id={node.id} version={file.contentHash} />
 
