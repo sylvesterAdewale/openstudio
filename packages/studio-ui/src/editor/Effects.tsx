@@ -24,12 +24,24 @@ const TRIGGER_LABEL: Record<Trigger, string> = {
   scroll: 'Scroll',
 };
 
-export function EffectsSection({ nodeId }: { nodeId: string }) {
+export function EffectsSection({
+  nodeId,
+  inStagger,
+  parentId,
+}: {
+  nodeId: string;
+  /** Animated by its parent's stagger: only Hover and Press can be added here. */
+  inStagger?: boolean;
+  parentId?: string;
+}) {
   const effects = useStudio(selectedEffects);
   const addEffect = useStudio((s) => s.addEffect);
+  const select = useStudio((s) => s.select);
   const [picking, setPicking] = useState(false);
   const [openIndex, setOpenIndex] = useState<number | null>(effects.length > 0 ? 0 : null);
-  const addable = availableTriggers(effects, TRIGGERS);
+  const addable = availableTriggers(effects, TRIGGERS).filter(
+    (t) => !inStagger || t === 'hover' || t === 'press',
+  );
 
   return (
     <Section
@@ -61,7 +73,22 @@ export function EffectsSection({ nodeId }: { nodeId: string }) {
         </div>
       )}
 
-      {effects.length === 0 && !picking && (
+      {inStagger && (
+        <p className="text-fg-3">
+          Its entrance comes from its parent&apos;s stagger.{' '}
+          {parentId && (
+            <button
+              type="button"
+              onClick={() => void select(parentId)}
+              className="font-medium text-accent hover:underline"
+            >
+              Edit it on the parent
+            </button>
+          )}
+        </p>
+      )}
+
+      {effects.length === 0 && !picking && !inStagger && (
         <button
           type="button"
           onClick={() => setPicking(true)}
@@ -107,8 +134,8 @@ function EffectCard({
   const transition = shown.transition;
   const setStates = useStudio((s) => s.setStates);
   // Gestures animate from wherever the element is; only entrances and loops have a start.
-  const hasStart =
-    effect.trigger === 'appear' || effect.trigger === 'inView' || effect.trigger === 'loop';
+  const isEntrance = effect.trigger === 'appear' || effect.trigger === 'inView';
+  const hasStart = isEntrance || effect.trigger === 'loop';
   const set = (next: Transition) => setTransition(nodeId, index, next);
   const userPresets = useStudio((s) => s.userPresets);
   const problems = useStudio((s) => s.presetProblems);
@@ -126,7 +153,9 @@ function EffectCard({
           onClick={onToggle}
           className="flex min-w-0 flex-1 items-center gap-2 text-left"
         >
-          <span className="font-medium">{TRIGGER_LABEL[effect.trigger]}</span>
+          <span className="shrink-0 font-medium whitespace-nowrap">
+            {TRIGGER_LABEL[effect.trigger]}
+          </span>
           <span className="truncate text-fg-3">{summary(effect)}</span>
         </button>
         <IconButton
@@ -175,16 +204,18 @@ function EffectCard({
           )}
           <SavePreset index={index} />
 
+          {isEntrance && <StaggerEditor index={index} stagger={shown.stagger} />}
+
           {hasStart && (
             <StateEditor
-              title="From"
+              title={shown.stagger ? 'Each child from' : 'From'}
               state={shown.from ?? {}}
               emptyText="Current style"
               onChange={(from) => setStates(index, from, shown.to)}
             />
           )}
           <StateEditor
-            title={hasStart ? 'To' : 'While active'}
+            title={shown.stagger ? 'Each child to' : hasStart ? 'To' : 'While active'}
             state={shown.to}
             emptyText="Nothing changes"
             keepOne
@@ -270,6 +301,60 @@ function EffectCard({
   );
 }
 
+type Stagger = NonNullable<Animation['stagger']>;
+
+/**
+ * Stagger: the effect's states and timing play on each child in turn instead of on this
+ * element. Writes `variants` on the element and its children (task 2.21).
+ */
+function StaggerEditor({ index, stagger }: { index: number; stagger: Stagger | undefined }) {
+  const setStagger = useStudio((s) => s.setStagger);
+  return (
+    <div className="flex flex-col gap-2">
+      <Row label="Children">
+        <Segmented
+          label="Stagger children"
+          value={stagger ? 'stagger' : 'together'}
+          onChange={(v) => setStagger(index, v === 'stagger' ? { each: 0.1 } : undefined)}
+          options={[
+            { value: 'together', label: 'Off' },
+            { value: 'stagger', label: 'Stagger' },
+          ]}
+        />
+      </Row>
+      {stagger && (
+        <>
+          <Row label="Each">
+            <NumberField
+              label="Stagger each child by, in seconds"
+              value={stagger.each}
+              min={0.01}
+              max={2}
+              step={0.01}
+              suffix="s"
+              onChange={(each) => setStagger(index, { ...stagger, each })}
+            />
+          </Row>
+          <Row label="From">
+            <Segmented
+              label="Stagger from"
+              value={stagger.from ?? 'first'}
+              onChange={(from) =>
+                setStagger(index, from === 'first' ? { each: stagger.each } : { ...stagger, from })
+              }
+              options={[
+                { value: 'first', label: 'First' },
+                { value: 'last', label: 'Last' },
+                { value: 'center', label: 'Center' },
+              ]}
+            />
+          </Row>
+        </>
+      )}
+    </div>
+  );
+}
+
 function fits(preset: Trigger, effect: Trigger): boolean {
   if (preset === effect) return true;
   const group = (t: Trigger) =>
@@ -326,7 +411,8 @@ function SavePreset({ index }: { index: number }) {
 function summary(effect: Animation): string {
   const t = effect.transition;
   if (!t) return 'Default timing';
-  return t.type === 'spring' ? `Spring · ${t.duration}s` : `Ease · ${t.duration}s`;
+  const timing = t.type === 'spring' ? `Spring · ${t.duration}s` : `Ease · ${t.duration}s`;
+  return effect.stagger ? `${timing} · stagger ${effect.stagger.each}s` : timing;
 }
 
 function sameStates(a: Animation, b: Animation): boolean {

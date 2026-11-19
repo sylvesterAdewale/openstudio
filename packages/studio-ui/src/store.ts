@@ -85,6 +85,8 @@ type StudioState = {
   /** Saves the effect at `index` as a preset in the project. Resolves true when written. */
   savePreset(index: number, name: string): Promise<boolean>;
   setTransition(key: string, index: number, transition: Transition): void;
+  /** Staggers the entrance at `index` over the element's children, or stops staggering. */
+  setStagger(index: number, stagger: Animation['stagger']): void;
   /** Sets the start and end states of the effect at `index`. */
   setStates(index: number, from: Keyframe | undefined, to: Keyframe): void;
   removeEffect(key: string, index: number): void;
@@ -456,6 +458,13 @@ export const useStudio = create<StudioState>((set, get) => {
     setTransition: (_key, index, transition) => {
       const effect = selectedEffects(get())[index];
       if (effect) editEffect({ ...effect, transition });
+    },
+
+    setStagger: (index, stagger) => {
+      const effect = selectedEffects(get())[index];
+      if (!effect) return;
+      const { stagger: _old, ...rest } = effect;
+      editEffect(stagger ? { ...rest, stagger } : rest);
     },
 
     setStates: (index, from, to) => {

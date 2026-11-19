@@ -74,7 +74,11 @@ function NodeInspector({ found, stableKey }: { found: Located; stableKey: string
           </p>
         </Section>
       ) : (
-        <EffectsSection nodeId={stableKey} />
+        <EffectsSection
+          nodeId={stableKey}
+          inStagger={node.inStagger}
+          {...(found.parent ? { parentId: found.parent.id } : {})}
+        />
       )}
 
       {editability.text && <TextSection />}

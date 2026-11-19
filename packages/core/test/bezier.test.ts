@@ -1,7 +1,28 @@
 import fc from 'fast-check';
-import { cubicBezier, spring } from 'motion';
+import { cubicBezier, spring, stagger } from 'motion';
 import { describe, expect, it } from 'vitest';
-import { bezierEasing, springGeneratorOptions, type CubicBezier } from '../src/index.js';
+import {
+  bezierEasing,
+  springGeneratorOptions,
+  staggerDelay,
+  type CubicBezier,
+} from '../src/index.js';
+
+describe('staggerDelay', () => {
+  it("matches Motion's stagger() for every origin and list length", () => {
+    for (const from of ['first', 'last', 'center'] as const) {
+      for (let total = 1; total <= 7; total++) {
+        const motion = stagger(0.1, { from });
+        for (let i = 0; i < total; i++) {
+          expect(staggerDelay(i, total, { each: 0.1, from }), `${from} ${i}/${total}`).toBeCloseTo(
+            motion(i, total),
+            6,
+          );
+        }
+      }
+    }
+  });
+});
 
 // Curves a user is likely to hit: Motion's named ones, overshoot, and near-flat slopes
 // where Newton-Raphson alone fails and the bisection fallback has to take over.

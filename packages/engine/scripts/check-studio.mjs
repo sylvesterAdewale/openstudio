@@ -613,6 +613,74 @@ try {
     'removing one effect leaves the other',
     !afterRemove.includes('whileHover') && afterRemove.includes('whileInView'),
   );
+  // Stagger the grid's cards: a .map() list in a Server Component file (ADR-007 option B).
+  const staggerGroup = page.getByRole('radiogroup', { name: 'Stagger children' });
+  // The open card was Hover, just removed: open In view.
+  if ((await staggerGroup.count()) === 0) {
+    await page.getByRole('button', { name: /^In view/ }).click();
+  }
+  await staggerGroup.getByRole('radio', { name: 'Stagger' }).click();
+  check(
+    'stagger writes staggerChildren on the parent of a server-rendered list',
+    (await fileHas('variants={{ visible: { transition: { staggerChildren: 0.1 } } }}')) &&
+      (await fileHas('initial="hidden"')) &&
+      (await fileHas('whileInView="visible"')),
+  );
+  check(
+    'and variants on the one element the .map() returns',
+    (await fileHas(
+      /<motion\.article\s+key=\{feature\.title\}[\s\S]*?variants=\{\{\s*hidden: \{ opacity: 0 \}/,
+    )) && (readFileSync(pageFile, 'utf8').match(/<motion\.article/g) ?? []).length === 1,
+  );
+  await page.waitForTimeout(1500); // let hot reload bring the new code into the frames
+  await page.getByRole('button', { name: 'Replay In view effect' }).click();
+  check(
+    'replay plays the stagger on the cards, not the grid',
+    await page
+      .waitForFunction(
+        () => {
+          const doc = document.querySelector('iframe[title="Desktop preview"]')?.contentDocument;
+          const cards = doc
+            ? Array.from(doc.querySelectorAll('main > section.grid > article'))
+            : [];
+          const op = cards.map((c) => Number(getComputedStyle(c).opacity));
+          // Mid-stagger the first card is further along than the last.
+          return op.length === 3 && op[0] > op[2];
+        },
+        null,
+        { timeout: 5000, polling: 'raf' },
+      )
+      .then(
+        () => true,
+        () => false,
+      ),
+  );
+  await shot('stagger');
+  // Rendered by .map(), so its Layers row is selectable but not draggable.
+  await page.getByText('motion.article', { exact: true }).first().click();
+  await page.getByText("Its entrance comes from its parent's stagger.").waitFor({ timeout: 5000 });
+  await page.getByRole('button', { name: 'Add effect' }).click();
+  await page.getByRole('button', { name: 'Hover', exact: true }).waitFor({ timeout: 5000 });
+  check(
+    'a staggered child says where its entrance is edited, and offers only Hover and Press',
+    (await page.getByRole('button', { name: 'Appear', exact: true }).count()) === 0 &&
+      (await page.getByRole('button', { name: 'In view', exact: true }).count()) === 0 &&
+      (await page.getByRole('button', { name: 'Press', exact: true }).count()) === 1,
+  );
+  await page.getByRole('button', { name: 'Edit it on the parent' }).click();
+  await page.getByRole('heading', { name: 'motion.section' }).waitFor({ timeout: 5000 });
+  await staggerGroup.getByRole('radio', { name: 'Off' }).click();
+  for (let i = 0; i < 80 && readFileSync(pageFile, 'utf8').includes('variants'); i++) {
+    await page.waitForTimeout(100);
+  }
+  const unstaggered = readFileSync(pageFile, 'utf8');
+  check(
+    'turning stagger off puts the effect back on the grid and frees the cards',
+    !unstaggered.includes('variants') &&
+      !unstaggered.includes('motion.article') &&
+      unstaggered.includes("transition={{ type: 'tween', duration: 0.5, ease: 'easeOut' }}"),
+  );
+
   await page.getByRole('button', { name: 'Remove In view effect' }).click();
   check(
     'removing the last effect restores the file byte for byte, import included',

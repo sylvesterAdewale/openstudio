@@ -1,4 +1,4 @@
-import { motionTransition, type Animation } from '@openstudio/core';
+import { motionTransition, staggerDelay, type Animation } from '@openstudio/core';
 
 /**
  * Live preview: replays an effect on the real element in each frame, so what is seen is
@@ -65,6 +65,16 @@ function restore(el: HTMLElement, before: Before): void {
 }
 
 function play(motion: FrameMotion, el: HTMLElement, effect: Animation): void {
+  // A stagger animates the children, each one later than the last, exactly as the page will.
+  if (effect.stagger && effect.transition) {
+    const { stagger, ...rest } = effect;
+    const children = Array.from(el.children) as HTMLElement[];
+    children.forEach((child, i) => {
+      const delay = (effect.transition!.delay ?? 0) + staggerDelay(i, children.length, stagger);
+      play(motion, child, { ...rest, transition: { ...effect.transition!, delay } } as Animation);
+    });
+    return;
+  }
   running.get(el)?.stop?.();
   if (!saved.has(el)) saved.set(el, snapshot(el));
 

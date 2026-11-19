@@ -171,6 +171,20 @@ export function motionTransition(effect: Pick<Animation, 'transition' | 'loop' |
 }
 
 /**
+ * The extra delay, in seconds, of child `index` of `total` in a stagger. The same as Motion's
+ * `stagger(each, { from })` and `staggerChildren` (with `staggerDirection: -1` for "last").
+ */
+export function staggerDelay(
+  index: number,
+  total: number,
+  stagger: { each: number; from?: 'first' | 'last' | 'center' | undefined },
+): number {
+  const origin =
+    stagger.from === 'last' ? total - 1 : stagger.from === 'center' ? (total - 1) / 2 : 0;
+  return Math.abs(origin - index) * stagger.each;
+}
+
+/**
  * Options for Motion's `spring()` generator, which the studio samples to draw the graph.
  * The generator takes `duration` in MILLISECONDS; the written `transition` is in seconds
  * (ADR-006). It samples with `duration`, never `visualDuration`: they are different curves.
