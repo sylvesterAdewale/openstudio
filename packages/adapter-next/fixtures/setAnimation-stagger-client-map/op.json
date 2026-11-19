@@ -1,0 +1,29 @@
+{
+  "kind": "setAnimation",
+  "target": {
+    "jsxPath": [
+      0,
+      0
+    ]
+  },
+  "animation": {
+    "trigger": "appear",
+    "from": {
+      "opacity": 0,
+      "y": 24
+    },
+    "to": {
+      "opacity": 1,
+      "y": 0
+    },
+    "transition": {
+      "type": "spring",
+      "duration": 0.6,
+      "bounce": 0.2
+    },
+    "stagger": {
+      "each": 0.05,
+      "from": "center"
+    }
+  }
+}

@@ -35,6 +35,7 @@ import {
   parseSource,
   readAnimations,
   resolveWritable,
+  staggerTargets,
   printNewNode,
   type InstanceIndex,
   type NextNode,
@@ -59,6 +60,8 @@ export type OutlineNode = {
   effects: Animation[];
   /** It has animation code the studio cannot describe, and so will not rewrite. */
   animationLocked: boolean;
+  /** Animated by its parent's stagger: its entrance is edited on the parent. */
+  inStagger: boolean;
   children: OutlineNode[];
 };
 export type OutlineFile = {
@@ -215,6 +218,17 @@ export class Project {
         editedStart,
         op.kind === 'setAnimation',
       );
+      // A stagger also rewrites the children it animates: lay out each one it touched.
+      if (op.kind === 'setAnimation') {
+        const edited = findByStart(tree, editedStart);
+        for (const child of edited ? staggerTargets(edited) : []) {
+          const tagEnd = child.innerRange?.start ?? child.range.end;
+          const touched = splices.some((s) => s.start < tagEnd && s.end > child.range.start);
+          if (touched) {
+            splices = await tidy(this.root, file, tree.code, splices, child.range.start, true);
+          }
+        }
+      }
     }
     const reply = await this.write(id, file, tree.contentHash, splices, located);
     if (reply.type === 'applied' && op.kind === 'move') {
@@ -355,28 +369,32 @@ export class Project {
 
   private async outlineOf(file: string): Promise<OutlineFile> {
     const tree = await this.fresh(file);
-    const toOutline = (node: NextNode): OutlineNode => ({
+    const toOutline = (node: NextNode, motion = readAnimations(tree, node)): OutlineNode => ({
       id: `${tree.fileId}:${node.range.start}`,
       name: node.name,
       kind: node.kind,
       jsxPath: node.jsxPath,
       editability: node.editability,
       slots: node.slots.length,
-      effects: readAnimations(tree, node).effects,
-      animationLocked: readAnimations(tree, node).custom,
+      effects: motion.effects,
+      animationLocked: motion.custom,
+      inStagger: motion.inStagger ?? false,
       classes: node.classSegments
         ? node.classSegments.flatMap((r) =>
             tree.code.slice(r.start, r.end).split(/\s+/).filter(Boolean),
           )
         : null,
-      children: node.children.map(toOutline),
+      children: node.children.map((c) => toOutline(c)),
     });
     return {
       file,
       fileId: tree.fileId,
       contentHash: tree.contentHash,
       ...(tree.syntaxError ? { syntaxError: tree.syntaxError } : {}),
-      components: tree.components.map((c) => ({ name: c.name, roots: c.roots.map(toOutline) })),
+      components: tree.components.map((c) => ({
+        name: c.name,
+        roots: c.roots.map((r) => toOutline(r)),
+      })),
     };
   }
 

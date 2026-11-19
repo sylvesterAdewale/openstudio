@@ -233,4 +233,40 @@ describe('animation edits', () => {
     expect((await project.undo('4')).type).toBe('applied');
     expect(await disk()).toBe(PAGE);
   });
+
+  it('a stagger lays out the parent and every child, and removing it restores the file', async () => {
+    const list = PAGE.replace(
+      '        <h2>Title</h2>',
+      ['        <h2>One</h2>', '        <h2>Two</h2>', '        <h2>Three</h2>'].join('\n'),
+    );
+    await writeFile(path.join(root, 'app/page.tsx'), list);
+    await project.scan();
+    const added = await project.applyOp('1', {
+      kind: 'setAnimation',
+      target: await refTo('section'),
+      animation: { ...fadeUp, stagger: { each: 0.1 } },
+    });
+    expect(added).toMatchObject({ type: 'applied' });
+    const code = await disk();
+    expect(await prettierAccepts()).toBe(true);
+    expect(code).toContain('variants={{ visible: { transition: { staggerChildren: 0.1 } } }}');
+    expect(code.match(/<motion\.h2\n/g)).toHaveLength(3);
+
+    const outline = (await project.outline('/'))![0]!;
+    const section = outline.components[0]!.roots[0]!.children[1]!;
+    expect(section.effects[0]).toEqual({ ...fadeUp, stagger: { each: 0.1 } });
+    expect(section.children.map((c) => c.inStagger)).toEqual([true, true, true]);
+
+    // One op, one undo step.
+    expect((await project.undo('2')).type).toBe('applied');
+    expect(await disk()).toBe(list);
+    expect((await project.redo('3')).type).toBe('applied');
+    const removed = await project.applyOp('4', {
+      kind: 'setAnimation',
+      target: await refTo('motion.section'),
+      animation: null,
+    });
+    expect(removed.type).toBe('applied');
+    expect(await disk()).toBe(list);
+  });
 });

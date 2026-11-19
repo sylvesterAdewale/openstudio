@@ -1,6 +1,13 @@
 export { applyOp, type ApplyOptions } from './apply.js';
 export { fileIdFor, hashContent } from './hash.js';
-export { motionProps, readAnimations, setAnimation, type ReadResult } from './motion.js';
+export {
+  motionProps,
+  readAnimations,
+  setAnimation,
+  staggerTargets,
+  type EmitContext,
+  type ReadResult,
+} from './motion.js';
 export { instrument, type Instrumented } from './instrument.js';
 export {
   addPresetSplice,
