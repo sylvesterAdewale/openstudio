@@ -16,6 +16,7 @@
     "@openstudio/next": "workspace:*",
     "@openstudio/tailwind": "workspace:*",
     "lucide-react": "^1.72.0",
+    "motion": "14.14.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "zustand": "^5.1.0"

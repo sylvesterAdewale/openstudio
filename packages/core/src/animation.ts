@@ -169,3 +169,12 @@ export function motionTransition(effect: Pick<Animation, 'transition' | 'loop' |
     ...(effect.loop?.repeatDelay ? { repeatDelay: effect.loop.repeatDelay } : {}),
   };
 }
+
+/**
+ * Options for Motion's `spring()` generator, which the studio samples to draw the graph.
+ * The generator takes `duration` in MILLISECONDS; the written `transition` is in seconds
+ * (ADR-006). It samples with `duration`, never `visualDuration`: they are different curves.
+ */
+export function springGeneratorOptions(t: { duration: number; bounce: number }) {
+  return { keyframes: [0, 1], duration: Math.round(t.duration * 1000), bounce: t.bounce };
+}

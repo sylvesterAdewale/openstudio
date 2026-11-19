@@ -383,7 +383,8 @@ try {
   await row('section').click();
   const fileHas = async (text) => {
     for (let i = 0; i < 80; i++) {
-      if (readFileSync(pageFile, 'utf8').includes(text)) return true;
+      const now = readFileSync(pageFile, 'utf8');
+      if (typeof text === 'string' ? now.includes(text) : text.test(now)) return true;
       await page.waitForTimeout(100);
     }
     return false;
@@ -520,6 +521,22 @@ try {
       (await fileHas("transition={{ type: 'tween', duration: 0.5, ease: 'easeOut' }}")) &&
       !readFileSync(pageFile, 'utf8').includes('y: 24'),
   );
+
+  // Dragging a curve handle writes a cubic bezier.
+  const handle = page.locator('[data-handle="1"]');
+  const box = await handle.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 40, box.y - 30, { steps: 6 });
+  await page.mouse.up();
+  check(
+    'dragging a curve handle writes a cubic bezier ease',
+    await fileHas(/ease: \[0\.\d+, 0\.\d+, 0\.58, 1\]/),
+  );
+  await shot('curve-drag');
+  await page.getByRole('button', { name: 'easeOut', exact: true }).click();
+  check('a named easing replaces the curve', await fileHas("ease: 'easeOut'"));
+
   await page.getByRole('button', { name: 'Add effect' }).click();
   await page.getByRole('button', { name: 'Hover', exact: true }).click();
   check(
@@ -528,6 +545,17 @@ try {
       "whileHover={{ scale: 1.04, transition: { type: 'spring', duration: 0.6, bounce: 0.2 } }}",
     ),
   );
+  check(
+    'the spring graph is sampled from Motion and settles at its duration',
+    await page
+      .getByText('Settles at 600 ms')
+      .waitFor({ timeout: 5000 })
+      .then(
+        () => true,
+        () => false,
+      ),
+  );
+  await shot('spring-graph');
   const effectLines = readFileSync(pageFile, 'utf8')
     .split('\n')
     .filter((l) => /^ {8}(initial|whileInView|viewport|whileHover|transition)=/.test(l));

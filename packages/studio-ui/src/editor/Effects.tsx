@@ -12,6 +12,7 @@ import {
 import { Play, Plus, X } from 'lucide-react';
 import { useState } from 'react';
 import { availableTriggers, selectedEffects, useStudio } from '../store.js';
+import { BezierGraph, SampledEaseGraph, SpringGraph } from './Curves.js';
 import { cx, IconButton, NumberField, Row, Section, Segmented } from '../ui.js';
 
 const TRIGGER_LABEL: Record<Trigger, string> = {
@@ -243,6 +244,9 @@ function EffectCard({
                     {transition.bounce.toFixed(2)}
                   </span>
                 </Row>
+              ) : null}
+              {transition.type === 'spring' ? (
+                <SpringGraph duration={transition.duration} bounce={transition.bounce} />
               ) : (
                 <EaseEditor
                   ease={transition.ease}
@@ -413,7 +417,7 @@ function CssValue({
   const commit = () => {
     if (draft === null) return;
     if (valid && draft.trim() !== value) onCommit(draft.trim());
-    else if (!valid) useStudio.getState().say(`“${draft.trim()}” is not a valid ${property} value`);
+    else if (!valid) useStudio.getState().say(`“${draft.trim()}” is not a valid ${property} value`);
     setDraft(null);
   };
   return (
@@ -441,7 +445,8 @@ const NAMED_BEZIER: Partial<Record<Exclude<Easing, CubicBezier>, CubicBezier>> =
   easeIn: [0.42, 0, 1, 1],
   easeOut: [0, 0, 0.58, 1],
   easeInOut: [0.42, 0, 0.58, 1],
-  backOut: [0.34, 1.56, 0.64, 1],
+  // Motion's own control points (motion-utils), so the graph is the curve the page runs.
+  backOut: [0.33, 1.53, 0.69, 0.99],
 };
 
 function EaseEditor({ ease, onChange }: { ease: Easing; onChange(ease: Easing): void }) {
@@ -468,7 +473,7 @@ function EaseEditor({ ease, onChange }: { ease: Easing; onChange(ease: Easing): 
       </div>
       {curve ? (
         <>
-          <CurveGraph curve={curve} />
+          <BezierGraph curve={curve} onChange={onChange} />
           <div className="flex gap-1">
             {curve.map((v, i) => (
               <NumberField
@@ -488,43 +493,14 @@ function EaseEditor({ ease, onChange }: { ease: Easing; onChange(ease: Easing): 
             ))}
           </div>
         </>
-      ) : (
-        <p className="text-fg-3">
-          No curve to show: {String(ease)} is a built-in Motion easing, not a cubic bezier.
-        </p>
-      )}
+      ) : ease === 'anticipate' ? (
+        <>
+          <SampledEaseGraph name="anticipate" />
+          <p className="text-fg-3">
+            Anticipate is a built-in Motion easing, not a cubic bezier, so it has no handles.
+          </p>
+        </>
+      ) : null}
     </div>
-  );
-}
-
-/** Static plot of the curve and its handles. Draggable handles arrive in Phase 2. */
-function CurveGraph({ curve: [x1, y1, x2, y2] }: { curve: CubicBezier }) {
-  // Plot area: x 0..1 maps to 0..W; y -0.5..1.5 maps to H..0 so overshoot stays visible.
-  const W = 216;
-  const H = 120;
-  const px = (x: number) => x * W;
-  const py = (y: number) => H - ((y + 0.5) / 2) * H;
-
-  return (
-    <svg
-      viewBox={`0 0 ${W} ${H}`}
-      className="w-full rounded-control bg-panel"
-      role="img"
-      aria-label="Easing curve"
-    >
-      <line x1={0} y1={py(0)} x2={W} y2={py(0)} stroke="var(--color-line)" />
-      <line x1={0} y1={py(1)} x2={W} y2={py(1)} stroke="var(--color-line)" />
-      <line x1={px(0)} y1={py(0)} x2={px(x1)} y2={py(y1)} stroke="var(--color-fg-3)" />
-      <line x1={px(1)} y1={py(1)} x2={px(x2)} y2={py(y2)} stroke="var(--color-fg-3)" />
-      <path
-        d={`M ${px(0)} ${py(0)} C ${px(x1)} ${py(y1)}, ${px(x2)} ${py(y2)}, ${px(1)} ${py(1)}`}
-        fill="none"
-        stroke="var(--color-accent)"
-        strokeWidth={2}
-        strokeLinecap="round"
-      />
-      <circle cx={px(x1)} cy={py(y1)} r={4} fill="var(--color-fg)" />
-      <circle cx={px(x2)} cy={py(y2)} r={4} fill="var(--color-fg)" />
-    </svg>
   );
 }
