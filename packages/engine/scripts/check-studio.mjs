@@ -478,6 +478,41 @@ try {
   );
   check('previewing writes nothing to the file', readFileSync(pageFile, 'utf8') === animated);
 
+  // Editing the states directly.
+  const prop = (line) => fileHas(line);
+  await page.getByLabel('From Move Y', { exact: true }).fill('40');
+  check(
+    'changing a From value rewrites it in place',
+    await prop('initial={{ opacity: 0, y: 40 }}'),
+  );
+  await page.getByLabel('Add property to From').selectOption('scale');
+  await page.waitForTimeout(400);
+  await page.getByLabel('From Scale', { exact: true }).fill('0.9');
+  check(
+    'an added property is written in the fixed key order',
+    await prop('initial={{ opacity: 0, y: 40, scale: 0.9 }}'),
+  );
+  await page.getByRole('button', { name: 'Remove Move Y from To' }).click();
+  check('removing a property from To leaves the rest', await prop('whileInView={{ opacity: 1 }}'));
+  check(
+    'the last property of To cannot be removed',
+    (await page.getByRole('button', { name: 'Remove Opacity from To' }).count()) === 0,
+  );
+  await page.getByLabel('Add property to To').selectOption('backgroundColor');
+  await page.waitForTimeout(400);
+  const fill = page.getByLabel('To Fill', { exact: true });
+  await fill.fill('not a colour');
+  await fill.press('Enter');
+  await page.getByText('is not a valid background-color value').waitFor({ timeout: 5000 });
+  check('an invalid colour is refused', !readFileSync(pageFile, 'utf8').includes('not a colour'));
+  await fill.fill('#0af');
+  await fill.press('Enter');
+  check(
+    'a valid colour is written',
+    await prop("whileInView={{ opacity: 1, backgroundColor: '#0af' }}"),
+  );
+  await shot('effects');
+
   await page.getByRole('button', { name: 'Fade', exact: true }).click();
   check(
     'a preset rewrites the states and timing in place',

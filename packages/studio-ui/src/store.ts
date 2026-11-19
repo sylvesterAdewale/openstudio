@@ -6,6 +6,7 @@ import {
   type NewNode,
   type NodeRef,
   type Route,
+  type Keyframe,
   type Transition,
   type Trigger,
 } from '@openstudio/core';
@@ -52,8 +53,8 @@ type StudioState = {
   /** Which component instances render which root elements; used to drag instances. */
   instances: InstanceIndex;
   /** In memory only until Phase 2 writes `setAnimation`. Keyed by file and path. */
-  /** A transition being dragged in the Effects panel, shown at once and written shortly after. */
-  transitionDraft: { trigger: Trigger; transition: Transition } | null;
+  /** An effect being edited in the Effects panel: shown and replayed at once, written shortly after. */
+  effectDraft: { trigger: Trigger; effect: Animation } | null;
 
   init(): void;
   say(message: string): void;
@@ -76,6 +77,8 @@ type StudioState = {
   addEffect(key: string, trigger: Trigger): void;
   applyPreset(key: string, index: number, presetId: string): void;
   setTransition(key: string, index: number, transition: Transition): void;
+  /** Sets the start and end states of the effect at `index`. */
+  setStates(index: number, from: Keyframe | undefined, to: Keyframe): void;
   removeEffect(key: string, index: number): void;
   /** Plays the effect at `index` on the selected element, in the frames. */
   replayEffect(index: number): void;
@@ -192,6 +195,24 @@ export function selectedEffects(state: Pick<StudioState, 'files' | 'selection'>)
 }
 
 let draftTimer: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * Every edit made in the Effects panel goes through here. The panel and the preview show
+ * the new value at once; the file is written once the control has been still for 150 ms,
+ * so dragging a value is one edit and one undo step.
+ */
+function editEffect(next: Animation): void {
+  const state = useStudio.getState();
+  useStudio.setState({ effectDraft: { trigger: next.trigger, effect: next } });
+  if (state.selection) replay(state.selection.id, next);
+  clearTimeout(draftTimer);
+  draftTimer = setTimeout(() => {
+    void useStudio
+      .getState()
+      .run({ kind: 'setAnimation', animation: next })
+      .finally(() => useStudio.setState({ effectDraft: null }));
+  }, 150);
+}
 let connection: Connection | undefined;
 let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -242,7 +263,7 @@ export const useStudio = create<StudioState>((set, get) => {
     breakpoint: 'desktop',
     view: { pan: { x: 48, y: 72 }, zoom: 0.4 },
     notice: null,
-    transitionDraft: null,
+    effectDraft: null,
 
     instances: {},
     say: notify,
@@ -399,19 +420,14 @@ export const useStudio = create<StudioState>((set, get) => {
 
     setTransition: (_key, index, transition) => {
       const effect = selectedEffects(get())[index];
+      if (effect) editEffect({ ...effect, transition });
+    },
+
+    setStates: (index, from, to) => {
+      const effect = selectedEffects(get())[index];
       if (!effect) return;
-      // Show the value at once; write the file once the control has been still for 150 ms,
-      // so dragging a slider is one edit and one undo step.
-      set({ transitionDraft: { trigger: effect.trigger, transition } });
-      // Replay at once with the new timing; the file is written a moment later.
-      const selected = get().selection;
-      if (selected) replay(selected.id, { ...effect, transition });
-      clearTimeout(draftTimer);
-      draftTimer = setTimeout(() => {
-        void get()
-          .run({ kind: 'setAnimation', animation: { ...effect, transition } })
-          .finally(() => set({ transitionDraft: null }));
-      }, 150);
+      const { from: _old, ...rest } = effect;
+      editEffect({ ...rest, ...(from && Object.keys(from).length > 0 ? { from } : {}), to });
     },
 
     replayEffect: (index) => {

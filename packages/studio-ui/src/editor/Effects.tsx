@@ -100,9 +100,14 @@ function EffectCard({
   const removeEffect = useStudio((s) => s.removeEffect);
   const applyPreset = useStudio((s) => s.applyPreset);
   const setTransition = useStudio((s) => s.setTransition);
-  // While a control is being dragged, show its value, not the one still in the file.
-  const draft = useStudio((s) => s.transitionDraft);
-  const transition = draft?.trigger === effect.trigger ? draft.transition : effect.transition;
+  // While a value is being edited, show it, not the one still in the file.
+  const draft = useStudio((s) => s.effectDraft);
+  const shown = draft?.trigger === effect.trigger ? draft.effect : effect;
+  const transition = shown.transition;
+  const setStates = useStudio((s) => s.setStates);
+  // Gestures animate from wherever the element is; only entrances and loops have a start.
+  const hasStart =
+    effect.trigger === 'appear' || effect.trigger === 'inView' || effect.trigger === 'loop';
   const set = (next: Transition) => setTransition(nodeId, index, next);
   // Presets describe entrances and loops; gestures are tuned by hand.
   const presets = BUILT_IN_PRESETS.filter((p) =>
@@ -160,12 +165,21 @@ function EffectCard({
             </div>
           )}
 
-          <Row label="From">
-            <StateChips state={effect.from} />
-          </Row>
-          <Row label="To">
-            <StateChips state={effect.to} />
-          </Row>
+          {hasStart && (
+            <StateEditor
+              title="From"
+              state={shown.from ?? {}}
+              emptyText="Current style"
+              onChange={(from) => setStates(index, from, shown.to)}
+            />
+          )}
+          <StateEditor
+            title={hasStart ? 'To' : 'While active'}
+            state={shown.to}
+            emptyText="Nothing changes"
+            keepOne
+            onChange={(to) => setStates(index, shown.from, to)}
+          />
 
           {effect.trigger !== 'scroll' && !transition && (
             <button
@@ -253,18 +267,171 @@ function sameStates(a: Animation, b: Animation): boolean {
   return JSON.stringify([a.from, a.to]) === JSON.stringify([b.from, b.to]);
 }
 
-function StateChips({ state }: { state: Keyframe | undefined }) {
-  const entries = Object.entries(state ?? {});
-  if (entries.length === 0)
-    return <span className="flex h-7 items-center text-fg-3">Current style</span>;
+type StateKey = keyof Keyframe;
+type Spec = {
+  label: string;
+  kind: 'number' | 'text';
+  min?: number;
+  max?: number;
+  step?: number;
+  suffix?: string;
+  fresh: string | number;
+  css?: string;
+};
+
+/** The ten animatable properties: how each is edited, and its value when first added. */
+const PROPS: Record<StateKey, Spec> = {
+  opacity: { label: 'Opacity', kind: 'number', min: 0, max: 1, step: 0.05, fresh: 1 },
+  x: { label: 'Move X', kind: 'number', min: -2000, max: 2000, step: 1, suffix: 'px', fresh: 0 },
+  y: { label: 'Move Y', kind: 'number', min: -2000, max: 2000, step: 1, suffix: 'px', fresh: 0 },
+  scale: { label: 'Scale', kind: 'number', min: 0, max: 10, step: 0.05, fresh: 1 },
+  rotate: {
+    label: 'Rotate',
+    kind: 'number',
+    min: -3600,
+    max: 3600,
+    step: 1,
+    suffix: '°',
+    fresh: 0,
+  },
+  skewX: { label: 'Skew', kind: 'number', min: -89, max: 89, step: 1, suffix: '°', fresh: 0 },
+  filter: { label: 'Filter', kind: 'text', fresh: 'blur(0px)', css: 'filter' },
+  backgroundColor: { label: 'Fill', kind: 'text', fresh: '#ffffff', css: 'background-color' },
+  color: { label: 'Text colour', kind: 'text', fresh: '#000000', css: 'color' },
+  borderRadius: {
+    label: 'Radius',
+    kind: 'number',
+    min: 0,
+    max: 1000,
+    step: 1,
+    suffix: 'px',
+    fresh: 0,
+  },
+};
+const ORDER = Object.keys(PROPS) as StateKey[];
+
+/** One state of an effect (From, To): a row per property, and a way to add more. */
+function StateEditor({
+  title,
+  state,
+  emptyText,
+  keepOne,
+  onChange,
+}: {
+  title: string;
+  state: Keyframe;
+  emptyText: string;
+  /** The end state of an effect must change at least one property. */
+  keepOne?: boolean;
+  onChange(state: Keyframe): void;
+}) {
+  const keys = ORDER.filter((k) => state[k] !== undefined);
+  const missing = ORDER.filter((k) => state[k] === undefined);
+  const put = (key: StateKey, value: string | number | undefined) => {
+    const next: Record<string, string | number> = { ...(state as Record<string, string | number>) };
+    if (value === undefined) delete next[key];
+    else next[key] = value;
+    onChange(next as Keyframe);
+  };
+
   return (
-    <div className="flex min-h-7 flex-wrap items-center gap-1">
-      {entries.map(([key, value]) => (
-        <span key={key} className="rounded-[6px] bg-control px-1.5 py-0.5 tabular-nums text-fg-2">
-          {key} <span className="text-fg">{String(value)}</span>
-        </span>
-      ))}
+    <div className="flex flex-col gap-1" role="group" aria-label={`${title} state`}>
+      <div className="flex h-6 items-center justify-between">
+        <span className="text-fg-2">{title}</span>
+        {missing.length > 0 && (
+          <select
+            aria-label={`Add property to ${title}`}
+            value=""
+            onChange={(e) => {
+              const key = e.target.value as StateKey;
+              if (key) put(key, PROPS[key].fresh);
+            }}
+            className="h-6 rounded-[6px] bg-control px-1 text-fg-2 outline-none hover:text-fg focus:outline focus:outline-accent"
+          >
+            <option value="">+ Property</option>
+            {missing.map((k) => (
+              <option key={k} value={k}>
+                {PROPS[k].label}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+      {keys.length === 0 && <p className="pl-1 text-fg-3">{emptyText}</p>}
+      {keys.map((key) => {
+        const spec = PROPS[key];
+        return (
+          <Row key={key} label={spec.label}>
+            {spec.kind === 'number' ? (
+              <NumberField
+                label={`${title} ${spec.label}`}
+                value={Number(state[key])}
+                {...(spec.min !== undefined ? { min: spec.min } : {})}
+                {...(spec.max !== undefined ? { max: spec.max } : {})}
+                {...(spec.step !== undefined ? { step: spec.step } : {})}
+                {...(spec.suffix ? { suffix: spec.suffix } : {})}
+                onChange={(value) => put(key, value)}
+              />
+            ) : (
+              <CssValue
+                label={`${title} ${spec.label}`}
+                property={spec.css!}
+                value={String(state[key])}
+                onCommit={(value) => put(key, value)}
+              />
+            )}
+            {!(keepOne && keys.length === 1) && (
+              <IconButton
+                label={`Remove ${spec.label} from ${title}`}
+                onClick={() => put(key, undefined)}
+              >
+                <X size={11} />
+              </IconButton>
+            )}
+          </Row>
+        );
+      })}
     </div>
+  );
+}
+
+/** A CSS value typed by hand (a colour, a filter). Commits on Enter or blur if the browser accepts it. */
+function CssValue({
+  label,
+  property,
+  value,
+  onCommit,
+}: {
+  label: string;
+  property: string;
+  value: string;
+  onCommit(value: string): void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const text = draft ?? value;
+  const valid = CSS.supports(property, text.trim());
+  const commit = () => {
+    if (draft === null) return;
+    if (valid && draft.trim() !== value) onCommit(draft.trim());
+    else if (!valid) useStudio.getState().say(`“${draft.trim()}” is not a valid ${property} value`);
+    setDraft(null);
+  };
+  return (
+    <input
+      aria-label={label}
+      value={text}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') commit();
+        if (e.key === 'Escape') setDraft(null);
+      }}
+      className={cx(
+        'h-7 min-w-0 flex-1 select-text rounded-control bg-control px-2 font-mono text-[11px] outline-none focus:outline focus:outline-accent',
+        valid ? 'text-fg' : 'text-warn',
+      )}
+    />
   );
 }
 
