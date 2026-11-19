@@ -5,6 +5,7 @@ import {
   type EditOp,
   type NewNode,
   type NodeRef,
+  type Preset,
   type Route,
   type Keyframe,
   type Transition,
@@ -55,6 +56,10 @@ type StudioState = {
   /** In memory only until Phase 2 writes `setAnimation`. Keyed by file and path. */
   /** An effect being edited in the Effects panel: shown and replayed at once, written shortly after. */
   effectDraft: { trigger: Trigger; effect: Animation } | null;
+  /** The project's own presets, from `openstudio/presets.ts`. */
+  userPresets: Preset[];
+  /** Why entries of that file were skipped. */
+  presetProblems: string[];
 
   init(): void;
   say(message: string): void;
@@ -76,6 +81,9 @@ type StudioState = {
   redo(): Promise<void>;
   addEffect(key: string, trigger: Trigger): void;
   applyPreset(key: string, index: number, presetId: string): void;
+  loadPresets(): Promise<void>;
+  /** Saves the effect at `index` as a preset in the project. Resolves true when written. */
+  savePreset(index: number, name: string): Promise<boolean>;
   setTransition(key: string, index: number, transition: Transition): void;
   /** Sets the start and end states of the effect at `index`. */
   setStates(index: number, from: Keyframe | undefined, to: Keyframe): void;
@@ -264,6 +272,8 @@ export const useStudio = create<StudioState>((set, get) => {
     view: { pan: { x: 48, y: 72 }, zoom: 0.4 },
     notice: null,
     effectDraft: null,
+    userPresets: [],
+    presetProblems: [],
 
     instances: {},
     say: notify,
@@ -273,6 +283,7 @@ export const useStudio = create<StudioState>((set, get) => {
       connection = connect({
         onOpen: () => {
           set({ status: 'connected' });
+          void get().loadPresets();
           void api
             .routes()
             .then((routes) => {
@@ -285,6 +296,7 @@ export const useStudio = create<StudioState>((set, get) => {
         },
         onClose: () => set({ status: 'disconnected' }),
         onFileChanged: () => void refresh().catch(() => {}),
+        onPresetsChanged: () => void get().loadPresets(),
       });
     },
 
@@ -407,7 +419,7 @@ export const useStudio = create<StudioState>((set, get) => {
 
     applyPreset: (_key, index, presetId) => {
       const effect = selectedEffects(get())[index];
-      const preset = BUILT_IN_PRESETS.find((p) => p.id === presetId);
+      const preset = [...BUILT_IN_PRESETS, ...get().userPresets].find((p) => p.id === presetId);
       if (!effect || !preset) return;
       // A preset supplies the states and timing; the effect keeps its own trigger options.
       const { from: _from, ...rest } = effect;
@@ -416,6 +428,29 @@ export const useStudio = create<StudioState>((set, get) => {
         kind: 'setAnimation',
         animation: { ...rest, ...(from ? { from } : {}), to, transition },
       });
+    },
+
+    loadPresets: async () => {
+      const { presets, problems } = await api
+        .presets()
+        .catch(() => ({ presets: [] as Preset[], problems: [] as string[] }));
+      set({ userPresets: presets, presetProblems: problems });
+    },
+
+    savePreset: async (index, name) => {
+      const draft = get().effectDraft;
+      const effect = selectedEffects(get())[index];
+      if (!effect || !connection) return false;
+      // Save what the panel shows, including a value still waiting to be written.
+      const animation = draft?.trigger === effect.trigger ? draft.effect : effect;
+      const reply = await connection.send({ type: 'savePreset', name, animation });
+      if (reply.type === 'rejected') {
+        notify(reply.message);
+        return false;
+      }
+      await get().loadPresets();
+      notify(`Saved “${name.trim()}” to openstudio/presets.ts`);
+      return true;
     },
 
     setTransition: (_key, index, transition) => {

@@ -3,6 +3,13 @@ export { fileIdFor, hashContent } from './hash.js';
 export { motionProps, readAnimations, setAnimation, type ReadResult } from './motion.js';
 export { instrument, type Instrumented } from './instrument.js';
 export {
+  addPresetSplice,
+  newPresetsFile,
+  printPreset,
+  readPresets,
+  type PresetFile,
+} from './presets.js';
+export {
   allNodes,
   findByPath,
   findByStart,

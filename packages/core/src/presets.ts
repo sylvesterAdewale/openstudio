@@ -1,4 +1,5 @@
-import type { Animation } from './animation.js';
+import { z } from 'zod';
+import { AnimationSchema, type Animation } from './animation.js';
 
 export type Preset = {
   id: string;
@@ -6,6 +7,26 @@ export type Preset = {
   /** The trigger is a default; applying a preset under another entrance trigger keeps the rest. */
   animation: Animation;
 };
+
+/** A user preset as stored in the project's `openstudio/presets.ts`. */
+export const PresetSchema = z.object({
+  id: z
+    .string()
+    .regex(/^[a-z0-9][a-z0-9-]*$/, 'Use lowercase letters, numbers and dashes for a preset id'),
+  name: z.string().trim().min(1).max(40),
+  animation: AnimationSchema,
+});
+
+/** Where user presets live, relative to the project root (PRD A5). */
+export const PRESETS_FILE = 'openstudio/presets.ts';
+
+/** A preset id made from its name: "Soft rise" -> "soft-rise". */
+export function presetId(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
 
 const spring = { type: 'spring', duration: 0.6, bounce: 0.2 } as const;
 

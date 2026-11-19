@@ -110,14 +110,13 @@ function EffectCard({
   const hasStart =
     effect.trigger === 'appear' || effect.trigger === 'inView' || effect.trigger === 'loop';
   const set = (next: Transition) => setTransition(nodeId, index, next);
-  // Presets describe entrances and loops; gestures are tuned by hand.
-  const presets = BUILT_IN_PRESETS.filter((p) =>
-    effect.trigger === 'loop'
-      ? p.animation.trigger === 'loop'
-      : effect.trigger === 'appear' || effect.trigger === 'inView'
-        ? p.animation.trigger !== 'loop'
-        : false,
+  const userPresets = useStudio((s) => s.userPresets);
+  const problems = useStudio((s) => s.presetProblems);
+  // A preset fits an effect of the same kind: entrance, gesture, or the same trigger.
+  const presets = [...BUILT_IN_PRESETS, ...userPresets].filter((p) =>
+    fits(p.animation.trigger, effect.trigger),
   );
+  const own = new Set(userPresets.map((p) => p.id));
 
   return (
     <div className={cx('rounded-control', open ? 'bg-control/60 ring-1 ring-line' : 'bg-control')}>
@@ -150,14 +149,16 @@ function EffectCard({
             <div className="flex flex-wrap gap-1">
               {presets.map((p) => (
                 <button
-                  key={p.id}
+                  key={`${own.has(p.id) ? 'own' : 'built-in'}-${p.id}`}
                   type="button"
+                  title={own.has(p.id) ? 'Your preset, from openstudio/presets.ts' : undefined}
                   onClick={() => applyPreset(nodeId, index, p.id)}
                   className={cx(
                     'h-6 rounded-full px-2 font-medium',
                     sameStates(p.animation, effect)
                       ? 'bg-accent text-white'
                       : 'bg-control text-fg-2 hover:bg-control-hover hover:text-fg',
+                    own.has(p.id) && !sameStates(p.animation, effect) && 'ring-1 ring-line',
                   )}
                 >
                   {p.name}
@@ -165,6 +166,14 @@ function EffectCard({
               ))}
             </div>
           )}
+          {problems.length > 0 && (
+            <p className="text-fg-3" title={problems.join('\n')}>
+              {problems.length === 1
+                ? problems[0]
+                : `${problems.length} problems in openstudio/presets.ts`}
+            </p>
+          )}
+          <SavePreset index={index} />
 
           {hasStart && (
             <StateEditor
@@ -257,6 +266,59 @@ function EffectCard({
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+function fits(preset: Trigger, effect: Trigger): boolean {
+  if (preset === effect) return true;
+  const group = (t: Trigger) =>
+    t === 'appear' || t === 'inView' ? 'entrance' : t === 'hover' || t === 'press' ? 'gesture' : t;
+  return group(preset) === group(effect);
+}
+
+/** Saves the effect as it is now to the project's `openstudio/presets.ts`. */
+function SavePreset({ index }: { index: number }) {
+  const savePreset = useStudio((s) => s.savePreset);
+  const [name, setName] = useState<string | null>(null);
+  if (name === null) {
+    return (
+      <button
+        type="button"
+        onClick={() => setName('')}
+        className="h-6 self-start rounded-full px-2 font-medium text-fg-3 hover:bg-control-hover hover:text-fg"
+      >
+        Save as preset…
+      </button>
+    );
+  }
+  const save = async () => {
+    if (name.trim() && (await savePreset(index, name))) setName(null);
+  };
+  return (
+    <div className="flex gap-1">
+      <input
+        aria-label="Preset name"
+        placeholder="Preset name"
+        autoFocus
+        maxLength={40}
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === 'Enter') void save();
+          if (e.key === 'Escape') setName(null);
+        }}
+        className="h-7 min-w-0 flex-1 select-text rounded-control bg-control px-2 text-fg outline-none placeholder:text-fg-3 focus:outline focus:outline-accent"
+      />
+      <button
+        type="button"
+        disabled={!name.trim()}
+        onClick={() => void save()}
+        className="h-7 rounded-control bg-accent px-2 font-medium text-white disabled:opacity-40"
+      >
+        Save
+      </button>
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import type { ClientMessage, Route, ServerMessage } from '@openstudio/core';
+import type { ClientMessage, Preset, Route, ServerMessage } from '@openstudio/core';
 import type { OutlineFile, SourceExcerpt } from '@openstudio/engine';
 import type { InstanceIndex } from '@openstudio/next';
 
@@ -22,6 +22,7 @@ export const api = {
   file: (fileId: string) => get<OutlineFile>('file', { fileId }),
   instances: () => get<InstanceIndex>('instances'),
   source: (id: string) => get<SourceExcerpt>('source', { id }),
+  presets: () => get<{ presets: Preset[]; problems: string[] }>('presets'),
 };
 
 export type Reply = Extract<ServerMessage, { type: 'applied' | 'rejected' }>;
@@ -38,6 +39,7 @@ export function connect(handlers: {
   onOpen(): void;
   onClose(): void;
   onFileChanged(event: FileChanged): void;
+  onPresetsChanged(): void;
 }): Connection {
   const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
   const socket = new WebSocket(`${scheme}://${location.host}${BASE}/ws?token=${token ?? ''}`);
@@ -60,6 +62,7 @@ export function connect(handlers: {
   socket.addEventListener('message', (event) => {
     const message = JSON.parse(String(event.data)) as ServerMessage;
     if (message.type === 'fileChanged') return handlers.onFileChanged(message);
+    if (message.type === 'presetsChanged') return handlers.onPresetsChanged();
     waiting.get(message.id)?.(message);
     waiting.delete(message.id);
   });

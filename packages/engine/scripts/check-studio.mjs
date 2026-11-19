@@ -2,7 +2,7 @@
 //   dashboard -> open a page -> three live frames -> select from Layers and from the canvas
 //   -> add a class in the inspector -> the file and all frames change -> undo with Ctrl+Z
 // Run with: pnpm test:studio     Pass a folder as the first argument to save screenshots.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
@@ -536,6 +536,44 @@ try {
   await shot('curve-drag');
   await page.getByRole('button', { name: 'easeOut', exact: true }).click();
   check('a named easing replaces the curve', await fileHas("ease: 'easeOut'"));
+
+  // Saving the effect as the project's own preset.
+  const presetsPath = path.join(root, 'openstudio/presets.ts');
+  await page.getByRole('button', { name: 'Save as preset…' }).click();
+  await page.getByLabel('Preset name').fill('Soft fade');
+  await page.getByLabel('Preset name').press('Enter');
+  let saved = '';
+  for (let i = 0; i < 80 && !saved.includes("id: 'soft-fade'"); i++) {
+    await page.waitForTimeout(100);
+    saved = existsSync(presetsPath) ? readFileSync(presetsPath, 'utf8') : '';
+  }
+  check(
+    'Save as preset writes openstudio/presets.ts as plain data',
+    saved.includes("id: 'soft-fade'") && saved.includes("name: 'Soft fade'"),
+  );
+  check(
+    'and the preset appears beside the built-ins',
+    await page
+      .getByRole('button', { name: 'Soft fade', exact: true })
+      .waitFor({ timeout: 5000 })
+      .then(
+        () => true,
+        () => false,
+      ),
+  );
+  await shot('user-preset');
+  writeFileSync(presetsPath, saved.replace("name: 'Soft fade'", "name: 'Softer fade'"));
+  check(
+    'a hand edit to the presets file shows in the panel',
+    await page
+      .getByRole('button', { name: 'Softer fade', exact: true })
+      .waitFor({ timeout: 5000 })
+      .then(
+        () => true,
+        () => false,
+      ),
+  );
+  rmSync(path.join(root, 'openstudio'), { recursive: true, force: true });
 
   await page.getByRole('button', { name: 'Add effect' }).click();
   await page.getByRole('button', { name: 'Hover', exact: true }).click();

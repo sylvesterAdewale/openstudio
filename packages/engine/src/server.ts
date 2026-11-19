@@ -4,7 +4,7 @@ import { createReadStream, existsSync, statSync } from 'node:fs';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { ClientMessageSchema, type ServerMessage } from '@openstudio/core';
+import { ClientMessageSchema, PRESETS_FILE, type ServerMessage } from '@openstudio/core';
 import { watch } from 'chokidar';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { freePort, proxyRequest, proxyUpgrade, type Target } from './proxy.js';
@@ -128,9 +128,11 @@ export async function startEngine(options: EngineOptions): Promise<Engine> {
         .then(() =>
           message.type === 'op'
             ? project.applyOp(message.id, message.op)
-            : message.type === 'undo'
-              ? project.undo(message.id)
-              : project.redo(message.id),
+            : message.type === 'savePreset'
+              ? project.savePreset(message.id, message.name, message.animation)
+              : message.type === 'undo'
+                ? project.undo(message.id)
+                : project.redo(message.id),
         )
         .then((reply) => socket.send(JSON.stringify(reply)))
         .catch((error) =>
@@ -163,11 +165,12 @@ export async function startEngine(options: EngineOptions): Promise<Engine> {
       if (rel === '') return false;
       const parts = rel.split('/');
       if (parts.some((p) => p === 'node_modules' || p.startsWith('.'))) return true;
-      return stats?.isFile() ? !isSourceFile(rel) : false;
+      return stats?.isFile() ? !isSourceFile(rel) && rel !== PRESETS_FILE : false;
     },
   });
   const onChange = (file: string) => {
     const rel = path.relative(root, file).replaceAll('\\', '/');
+    if (rel === PRESETS_FILE) return broadcast({ type: 'presetsChanged' });
     void project
       .onDiskChange(rel)
       .then((change) => change && broadcast({ type: 'fileChanged', ...change }))
@@ -262,6 +265,8 @@ async function api(url: URL, res: ServerResponse, project: Project): Promise<voi
     }
     case 'instances':
       return send(res, 200, project.instanceIndex());
+    case 'presets':
+      return send(res, 200, await project.presets());
     default:
       return send(res, 404, { error: 'Unknown endpoint' });
   }

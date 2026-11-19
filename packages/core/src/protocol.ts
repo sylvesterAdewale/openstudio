@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { AnimationSchema } from './animation.js';
 import { NodeRefSchema } from './node.js';
 import { EditOpSchema, type RejectionReason } from './ops.js';
 
@@ -13,6 +14,13 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('undo'), id: z.string().min(1) }),
   z.object({ type: z.literal('redo'), id: z.string().min(1) }),
+  z.object({
+    /** Adds a preset to the project's `openstudio/presets.ts`, creating the file if needed. */
+    type: z.literal('savePreset'),
+    id: z.string().min(1),
+    name: z.string().trim().min(1).max(40),
+    animation: AnimationSchema,
+  }),
 ]);
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;
 
@@ -40,5 +48,7 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
     fileId: z.string(),
     contentHash: z.string(),
   }),
+  /** `openstudio/presets.ts` changed; fetch the presets again. */
+  z.object({ type: z.literal('presetsChanged') }),
 ]);
 export type ServerMessage = z.infer<typeof ServerMessageSchema>;

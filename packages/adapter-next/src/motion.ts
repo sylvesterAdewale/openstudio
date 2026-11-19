@@ -138,10 +138,13 @@ export function motionProps(effects: readonly Animation[]): [string, string][] {
 
 // ---------------------------------------------------------------- reading
 
-class NotLiteral extends Error {}
+export class NotLiteral extends Error {}
 
-/** Evaluates an expression made only of literals. Anything else is not ours to interpret. */
-function literal(node: AnyNode): unknown {
+/**
+ * Evaluates an expression made only of literals. Anything else is not ours to interpret.
+ * Nothing is ever executed: an identifier, call or spread throws `NotLiteral`.
+ */
+export function literal(node: AnyNode): unknown {
   switch (node.type) {
     case 'NumericLiteral':
     case 'StringLiteral':

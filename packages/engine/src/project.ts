@@ -14,8 +14,17 @@ import {
   type ServerMessage,
   type Animation,
   type Splice,
+  BUILT_IN_PRESETS,
+  PRESETS_FILE,
+  PresetSchema,
+  presetId,
+  type Preset,
 } from '@openstudio/core';
 import {
+  addPresetSplice,
+  newPresetsFile,
+  printPreset,
+  readPresets,
   applyOp,
   buildInstanceIndex,
   commitSplices,
@@ -436,6 +445,80 @@ export class Project {
     };
   }
 
+  /** The project's own presets from `openstudio/presets.ts`, read as data, never run. */
+  async presets(): Promise<{ presets: Preset[]; problems: string[] }> {
+    let code: string;
+    try {
+      code = await readFile(path.join(this.root, PRESETS_FILE), 'utf8');
+    } catch {
+      return { presets: [], problems: [] };
+    }
+    const read = readPresets(code);
+    const problems = [...read.problems];
+    const presets = read.presets.filter((p) => {
+      const taken = BUILT_IN_PRESETS.some((b) => b.id === p.id);
+      if (taken) problems.push(`"${p.name}" was skipped: a built-in preset already has that name`);
+      return !taken;
+    });
+    return { presets, problems };
+  }
+
+  /**
+   * Adds one preset to `openstudio/presets.ts` as a single splice, or creates the file. Not
+   * part of undo: it changes the project's presets, not a page.
+   */
+  async savePreset(id: string, name: string, animation: Animation): Promise<Reply> {
+    const preset: Preset = { id: presetId(name), name: name.trim(), animation };
+    const valid = PresetSchema.safeParse(preset);
+    if (!valid.success) {
+      return this.rejected(
+        id,
+        reject('unsupported', 'Give the preset a name with a letter or number'),
+      );
+    }
+    if (BUILT_IN_PRESETS.some((b) => b.id === preset.id)) {
+      return this.rejected(
+        id,
+        reject('unsupported', `"${preset.name}" is a built-in preset; choose another name`),
+      );
+    }
+    const full = resolveWritable(this.root, PRESETS_FILE);
+    if (typeof full !== 'string') return this.rejected(id, full);
+    const printed = await formatPreset(this.root, preset);
+    let code: string | undefined;
+    try {
+      code = await readFile(full, 'utf8');
+    } catch {
+      code = undefined;
+    }
+    let written: string;
+    if (code === undefined) {
+      written = newPresetsFile(printed);
+      await mkdir(path.dirname(full), { recursive: true });
+      await writeFile(full, written, { flag: 'wx' });
+    } else {
+      const splice = addPresetSplice(code, readPresets(code), preset, printed);
+      if (isRejection(splice)) return this.rejected(id, splice);
+      const committed = await commitSplices(this.root, PRESETS_FILE, hashContent(code), [splice]);
+      if (isRejection(committed)) return this.rejected(id, committed);
+      written = committed.code;
+    }
+    // The safety net: what was written must read back with the new preset in it.
+    if (!readPresets(written).presets.some((p) => p.id === preset.id)) {
+      return this.rejected(
+        id,
+        reject('unsupported', 'The preset was written but did not read back'),
+      );
+    }
+    return {
+      type: 'applied',
+      id,
+      fileId: fileIdFor(PRESETS_FILE),
+      contentHash: hashContent(written),
+      remapped: [],
+    };
+  }
+
   /** The source lines of one node, for the code panel. */
   async sourceOf(nodeId: string): Promise<SourceExcerpt | undefined> {
     const [fileId, start] = nodeId.split(':');
@@ -474,6 +557,25 @@ function refsOf(op: EditOp): NodeRef[] {
   if ('parent' in op) refs.push(op.parent);
   if ('targets' in op) refs.push(...op.targets);
   return refs;
+}
+
+/** A preset as source, formatted with the project's Prettier config to sit one level in. */
+async function formatPreset(root: string, preset: Preset): Promise<string> {
+  const raw = printPreset(preset);
+  try {
+    const prettier = await import('prettier');
+    const config = (await prettier.resolveConfig(path.join(root, PRESETS_FILE))) ?? {};
+    const formatted = await prettier.format(`x = ${raw};\n`, {
+      ...config,
+      parser: 'babel-ts',
+      printWidth: (config.printWidth ?? 80) - (config.tabWidth ?? 2),
+    });
+    const body = formatted.trimEnd();
+    if (!body.startsWith('x = {') || !body.endsWith('};')) return raw;
+    return body.slice('x = '.length, -1);
+  } catch {
+    return raw;
+  }
 }
 
 /**
