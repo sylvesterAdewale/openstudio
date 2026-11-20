@@ -60,6 +60,12 @@ describe('bezierEasing', () => {
     );
   });
 
+  it('is exact where the curve is nearly flat in x (found by the property test)', () => {
+    // Both handles at x = 1: stopping once x was within 1e-7 gave 1.0 instead of 0.994.
+    const curve: CubicBezier = [0.999999999, -0.6938950807094498, 0.999999999, -0.9986462174357044];
+    expect(bezierEasing(curve)(0.999999999)).toBeCloseTo(cubicBezier(...curve)(0.999999999), 3);
+  });
+
   it('starts at 0 and ends at 1, whatever the curve', () => {
     for (const curve of CURVES) {
       expect(bezierEasing(curve)(0)).toBe(0);

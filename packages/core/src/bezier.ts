@@ -22,11 +22,14 @@ export function bezierEasing([x1, y1, x2, y2]: CubicBezier): (x: number) => numb
   const curveY = (t: number) => ((ay * t + by) * t + cy) * t;
   const slopeX = (t: number) => (3 * ax * t + 2 * bx) * t + cx;
 
+  // Tight: where the curve is nearly flat in x (a handle at x = 1), a small error in x is a
+  // large one in t, and so in the value.
+  const EPSILON = 1e-12;
   const solveT = (x: number): number => {
     let t = x;
     for (let i = 0; i < 8; i++) {
       const error = curveX(t) - x;
-      if (Math.abs(error) < 1e-7) return t;
+      if (Math.abs(error) < EPSILON) return t;
       const slope = slopeX(t);
       if (Math.abs(slope) < 1e-6) break;
       t -= error / slope;
@@ -37,7 +40,7 @@ export function bezierEasing([x1, y1, x2, y2]: CubicBezier): (x: number) => numb
     t = x;
     for (let i = 0; i < 60; i++) {
       const value = curveX(t);
-      if (Math.abs(value - x) < 1e-7) return t;
+      if (Math.abs(value - x) < EPSILON) return t;
       if (value < x) lo = t;
       else hi = t;
       t = (lo + hi) / 2;
