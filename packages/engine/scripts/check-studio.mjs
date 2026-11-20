@@ -688,6 +688,33 @@ try {
   );
   await page.getByRole('heading', { name: 'section', exact: true }).waitFor({ timeout: 15000 });
 
+  console.log('Motion layer');
+  await row('Counter').click();
+  await page
+    .getByRole('heading', { name: 'Counter', exact: true })
+    .first()
+    .waitFor({ timeout: 5000 });
+  await page.getByRole('button', { name: 'Add effect' }).click();
+  await page.getByRole('button', { name: /^Appear/ }).click();
+  const layerDialog = page.getByRole('dialog', { name: 'Wrap in a motion layer' });
+  check(
+    'a component asks before it is wrapped, and says it adds an element',
+    (await layerDialog.getByText('This adds one element to the page.').count()) === 1 &&
+      readFileSync(pageFile, 'utf8') === original,
+  );
+  await shot('layer-dialog');
+  await layerDialog.getByRole('button', { name: 'Wrap and add Appear' }).click();
+  check(
+    'it wraps the instance in a motion.div that carries the effect',
+    await fileHas(
+      /<motion\.div\n\s+initial=\{\{ opacity: 0 \}\}\n\s+animate=\{\{ opacity: 1 \}\}\n[^<]*>\n\s+<Counter \/>\n\s+<\/motion\.div>/,
+    ),
+  );
+  await page.getByRole('heading', { name: 'motion.div' }).waitFor({ timeout: 15000 });
+  check('and selects the wrapper, where the effect lives', true);
+  await page.keyboard.press('Control+z');
+  check('one undo takes the wrapper away', await fileBecomes(original));
+
   console.log('Code panel and wrap');
   await row('Counter').click();
   const counterAt = original.slice(0, original.indexOf('<Counter')).split('\n').length;

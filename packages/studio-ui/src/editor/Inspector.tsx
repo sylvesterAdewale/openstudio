@@ -77,6 +77,7 @@ function NodeInspector({ found, stableKey }: { found: Located; stableKey: string
         <EffectsSection
           nodeId={stableKey}
           inStagger={node.inStagger}
+          component={node.kind === 'component' && !node.name.startsWith('motion.')}
           {...(found.parent ? { parentId: found.parent.id } : {})}
         />
       )}

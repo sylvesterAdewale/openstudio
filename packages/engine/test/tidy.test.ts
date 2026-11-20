@@ -234,6 +234,104 @@ describe('animation edits', () => {
     expect(await disk()).toBe(PAGE);
   });
 
+  describe('wrap in a motion layer', () => {
+    const float = {
+      trigger: 'loop',
+      to: { y: -8 },
+      transition: { type: 'tween', duration: 2, ease: 'easeInOut' },
+      loop: { repeatType: 'mirror' },
+    } as const;
+    const outlineNodes = async () => {
+      const outline = (await project.outline('/'))![0]!;
+      const all = (nodes: OutlineNode[]): OutlineNode[] =>
+        nodes.flatMap((n) => [n, ...all(n.children)]);
+      return all(outline.components.flatMap((c) => c.roots));
+    };
+
+    it('an entrance on a looping element goes on a wrapper, in one undo step', async () => {
+      await project.applyOp('1', {
+        kind: 'setAnimation',
+        target: await refTo('section'),
+        animation: float,
+      });
+      const looping = await disk();
+      const reply = await project.applyOp('2', {
+        kind: 'setAnimation',
+        target: await refTo('motion.section'),
+        animation: fadeUp,
+        layer: true,
+      });
+      expect(reply.type).toBe('applied');
+      expect(await prettierAccepts()).toBe(true);
+      const nodes = await outlineNodes();
+      const wrapper = nodes.find((n) => n.name === 'motion.div')!;
+      expect(wrapper.effects).toEqual([fadeUp]);
+      expect(wrapper.children[0]).toMatchObject({ name: 'motion.section', effects: [float] });
+      // The selection moves to where the new effect lives.
+      if (reply.type === 'applied')
+        expect(reply.remapped[0]!.to.start).toBe(Number(wrapper.id.split(':')[1]));
+
+      expect((await project.undo('3')).type).toBe('applied');
+      expect(await disk()).toBe(looping);
+    });
+
+    it('a loop on an element with an entrance moves the entrance to the wrapper', async () => {
+      await project.applyOp('1', {
+        kind: 'setAnimation',
+        target: await refTo('section'),
+        animation: fadeUp,
+      });
+      const reply = await project.applyOp('2', {
+        kind: 'setAnimation',
+        target: await refTo('motion.section'),
+        animation: float,
+        layer: true,
+      });
+      expect(reply.type).toBe('applied');
+      expect(await prettierAccepts()).toBe(true);
+      const nodes = await outlineNodes();
+      const wrapper = nodes.find((n) => n.name === 'motion.div')!;
+      expect(wrapper.effects).toEqual([fadeUp]);
+      const section = wrapper.children[0]!;
+      expect(section).toMatchObject({ name: 'motion.section', effects: [float] });
+      if (reply.type === 'applied')
+        expect(reply.remapped[0]!.to.start).toBe(Number(section.id.split(':')[1]));
+    });
+
+    it('a component instance is animated through a wrapper', async () => {
+      await writeFile(
+        path.join(root, 'app/page.tsx'),
+        PAGE.replace('        <h2>Title</h2>', '        <Card />').replace(
+          'export default',
+          'function Card() {\n  return <div>Card</div>;\n}\n\nexport default',
+        ),
+      );
+      await project.scan();
+      const reply = await project.applyOp('1', {
+        kind: 'setAnimation',
+        target: await refTo('Card'),
+        animation: fadeUp,
+        layer: true,
+      });
+      expect(reply.type).toBe('applied');
+      expect(await prettierAccepts()).toBe(true);
+      expect(await disk()).toContain('>\n          <Card />\n        </motion.div>');
+    });
+
+    it('is refused when the effect fits on the element itself', async () => {
+      const reply = await project.applyOp('1', {
+        kind: 'setAnimation',
+        target: await refTo('section'),
+        animation: fadeUp,
+        layer: true,
+      });
+      expect(reply).toMatchObject({
+        type: 'rejected',
+        message: 'This effect fits on the element itself; no motion layer is needed',
+      });
+    });
+  });
+
   it('a stagger lays out the parent and every child, and removing it restores the file', async () => {
     const list = PAGE.replace(
       '        <h2>Title</h2>',

@@ -1,7 +1,9 @@
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { tidy } from './format.js';
+import { diffSplice, tidy } from './format.js';
 import {
+  applySplices,
+  TRIGGER_GROUP,
   isRejection,
   mapOffset,
   reject,
@@ -35,6 +37,7 @@ import {
   parseSource,
   readAnimations,
   resolveWritable,
+  setAnimation,
   staggerTargets,
   printNewNode,
   type InstanceIndex,
@@ -177,6 +180,7 @@ export class Project {
     if (!file) return this.rejected(id, reject('stale-target', 'Unknown file, select again'));
 
     const tree = await this.fresh(file);
+    if (op.kind === 'setAnimation' && op.layer) return this.motionLayer(id, file, tree, op);
     let snippet: string | undefined;
     if (op.kind === 'insert') {
       // New code is formatted for where it will sit: one level inside its parent.
@@ -256,6 +260,143 @@ export class Project {
     if (reply.type === 'applied' && splices.length > 0) {
       this.undoStack.push({ file, splices: this.lastInverse!, hashBefore: reply.contentHash });
       this.redoStack = [];
+    }
+    return reply;
+  }
+
+  /**
+   * Wrap in a motion layer (task 2.7), as one edit and one undo step. A wrapper `motion.div`
+   * takes the entrance and the element keeps its loop; a component instance, which cannot be
+   * animated itself, gets the effect on the wrapper. The steps run in order on the file as
+   * each previous one left it, and are written once.
+   */
+  private async motionLayer(
+    id: string,
+    file: string,
+    tree: NextSourceTree,
+    op: Extract<EditOp, { kind: 'setAnimation' }>,
+  ): Promise<Reply> {
+    const fail = (message: string) => this.rejected(id, reject('unsupported', message));
+    const exact =
+      op.target.contentHash === tree.contentHash ? findByStart(tree, op.target.start) : undefined;
+    const node = exact ?? findByPath(tree, op.target.jsxPath);
+    if (!node) return this.rejected(id, reject('stale-target', 'File changed, select again'));
+    const animation = op.animation;
+    if (!animation) return fail('Choose the effect to put on the motion layer');
+
+    const current = readAnimations(tree, node);
+    if (current.custom) {
+      return this.rejected(
+        id,
+        reject(
+          'locked',
+          'This element has hand-written animation code. Edit it in your code editor',
+        ),
+      );
+    }
+    if (current.inStagger) return fail("This element is animated by its parent's stagger");
+    const component = node.kind === 'component' && !node.name.startsWith('motion.');
+    const entrance = current.effects.find((e) => TRIGGER_GROUP[e.trigger] === 'entrance');
+    const loop = current.effects.find((e) => e.trigger === 'loop');
+    const isEntrance = TRIGGER_GROUP[animation.trigger] === 'entrance';
+
+    let onWrapper: Animation;
+    let onElement: Animation | undefined;
+    if (component) onWrapper = animation;
+    else if (isEntrance && loop) onWrapper = animation;
+    else if (animation.trigger === 'loop' && entrance) {
+      onWrapper = entrance;
+      onElement = animation;
+    } else {
+      return fail('This effect fits on the element itself; no motion layer is needed');
+    }
+    if (onWrapper.stagger) {
+      return fail('A staggered entrance animates the children, so it cannot move to a wrapper');
+    }
+
+    // Each step edits the file as the step before left it.
+    let code = tree.code;
+    let current_ = tree;
+    let start = node.range.start;
+    const step = async (
+      at: number,
+      edit: (t: NextSourceTree, n: NextNode) => Splice[] | Rejection,
+      layout: boolean,
+    ): Promise<Rejection | Splice[]> => {
+      const target = findByStart(current_, at);
+      if (!target) return reject('stale-target', 'File changed, select again');
+      let splices = edit(current_, target);
+      if (isRejection(splices)) return splices;
+      if (layout && splices.length > 0) {
+        splices = await tidy(this.root, file, code, splices, at, true);
+      }
+      code = applySplices(code, splices).code;
+      current_ = parseSource(file, code);
+      if (current_.syntaxError) return reject('would-not-parse', 'The edit would break the file');
+      return splices;
+    };
+    const run = async (...args: Parameters<typeof step>) => {
+      const splices = await step(...args);
+      if (isRejection(splices)) return splices;
+      start = mapOffset(start, splices);
+      return undefined;
+    };
+
+    // 1. A loop asked for on an element with an entrance: the entrance leaves the element.
+    if (onElement) {
+      const off = await run(start, (t, n) => setAnimation(t, n, null, entrance!.trigger), true);
+      if (off) return this.rejected(id, off);
+      const on = await run(start, (t, n) => setAnimation(t, n, onElement!, undefined), true);
+      if (on) return this.rejected(id, on);
+    }
+    // 2. The wrapper. It starts where the element did.
+    const wrapped = await run(
+      start,
+      (t, n) =>
+        applyOp(t, {
+          kind: 'wrap',
+          targets: [
+            {
+              fileId: t.fileId,
+              start: n.range.start,
+              jsxPath: n.jsxPath,
+              contentHash: t.contentHash,
+            },
+          ],
+          with: { tag: 'div' },
+        }),
+      false,
+    );
+    if (wrapped) return this.rejected(id, wrapped);
+    // 3. The wrapper's effect.
+    const wrapperStart = start;
+    const animated = await run(
+      wrapperStart,
+      (t, n) => setAnimation(t, n, onWrapper, undefined),
+      true,
+    );
+    if (animated) return this.rejected(id, animated);
+
+    const reply = await this.write(id, file, tree.contentHash, diffSplice(tree.code, code), []);
+    if (reply.type !== 'applied') return reply;
+    this.undoStack.push({ file, splices: this.lastInverse!, hashBefore: reply.contentHash });
+    this.redoStack = [];
+    // Select where the new effect lives: the wrapper, or the element for a loop.
+    const after = this.trees.get(file)!;
+    const wrapper = findByStart(after, start);
+    const selected = onElement ? wrapper?.children[0] : wrapper;
+    if (selected) {
+      reply.remapped = [
+        {
+          from: op.target,
+          to: {
+            fileId: after.fileId,
+            start: selected.range.start,
+            jsxPath: selected.jsxPath,
+            contentHash: after.contentHash,
+          },
+        },
+      ];
     }
     return reply;
   }

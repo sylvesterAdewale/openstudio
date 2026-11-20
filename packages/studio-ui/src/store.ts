@@ -33,7 +33,7 @@ export type NodeOp =
   | { kind: 'duplicate' }
   /** Puts a new element around the selection. */
   | { kind: 'wrap'; with: NewNode }
-  | { kind: 'setAnimation'; animation: Animation | null; trigger?: Trigger }
+  | { kind: 'setAnimation'; animation: Animation | null; trigger?: Trigger; layer?: boolean }
   /** Adds a new element as the last child of the selection. */
   | { kind: 'insert'; node: NewNode };
 
@@ -79,7 +79,8 @@ type StudioState = {
   createPage(path: string): Promise<boolean>;
   undo(): Promise<void>;
   redo(): Promise<void>;
-  addEffect(key: string, trigger: Trigger): void;
+  /** With `layer`, wraps the element in a motion layer to make room for it (task 2.7). */
+  addEffect(key: string, trigger: Trigger, layer?: boolean): void;
   applyPreset(key: string, index: number, presetId: string): void;
   loadPresets(): Promise<void>;
   /** Saves the effect at `index` as a preset in the project. Resolves true when written. */
@@ -413,7 +414,11 @@ export const useStudio = create<StudioState>((set, get) => {
 
     // The Effects panel edits the selected element's real Motion props. `key` is unused:
     // the panel always works on the selection.
-    addEffect: (_key, trigger) => {
+    addEffect: (_key, trigger, layer) => {
+      if (layer) {
+        void get().run({ kind: 'setAnimation', animation: defaultEffect(trigger), layer: true });
+        return;
+      }
       if (selectedEffects(get()).every((a) => canCombineTriggers(a.trigger, trigger))) {
         void get().run({ kind: 'setAnimation', animation: defaultEffect(trigger) });
       }

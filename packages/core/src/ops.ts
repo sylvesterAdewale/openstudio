@@ -42,6 +42,12 @@ export const EditOpSchema = z.discriminatedUnion('kind', [
     animation: AnimationSchema.nullable(),
     /** With `animation: null`: remove only this trigger's effect. Without it, remove all. */
     trigger: TriggerSchema.optional(),
+    /**
+     * Wrap in a motion layer (task 2.7): wrap the element in a `motion.div` that takes the
+     * entrance, so the element can keep a loop; or wrap a component instance, which cannot
+     * be animated itself. Adds one DOM node, so the studio only sends it when asked.
+     */
+    layer: z.boolean().optional(),
   }),
   z.object({
     kind: z.literal('wrap'),

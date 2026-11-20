@@ -9,7 +9,7 @@ import {
   type Transition,
   type Trigger,
 } from '@openstudio/core';
-import { Play, Plus, X } from 'lucide-react';
+import { Layers, Play, Plus, X } from 'lucide-react';
 import { useState } from 'react';
 import { availableTriggers, selectedEffects, useStudio } from '../store.js';
 import { BezierGraph, SampledEaseGraph, SpringGraph } from './Curves.js';
@@ -28,20 +28,39 @@ export function EffectsSection({
   nodeId,
   inStagger,
   parentId,
+  component,
 }: {
   nodeId: string;
   /** Animated by its parent's stagger: only Hover and Press can be added here. */
   inStagger?: boolean;
   parentId?: string;
+  /** A component instance: effects go on a wrapper, never on the instance itself. */
+  component?: boolean;
 }) {
   const effects = useStudio(selectedEffects);
   const addEffect = useStudio((s) => s.addEffect);
   const select = useStudio((s) => s.select);
   const [picking, setPicking] = useState(false);
+  const [layering, setLayering] = useState<Trigger | null>(null);
   const [openIndex, setOpenIndex] = useState<number | null>(effects.length > 0 ? 0 : null);
-  const addable = availableTriggers(effects, TRIGGERS).filter(
-    (t) => !inStagger || t === 'hover' || t === 'press',
-  );
+  const direct = component
+    ? []
+    : availableTriggers(effects, TRIGGERS).filter(
+        (t) => !inStagger || t === 'hover' || t === 'press',
+      );
+  // Triggers that can only be added by wrapping the element in a motion layer (task 2.7).
+  const hasEntrance = effects.some((e) => e.trigger === 'appear' || e.trigger === 'inView');
+  const hasLoop = effects.some((e) => e.trigger === 'loop');
+  const layered: Trigger[] = inStagger
+    ? []
+    : component
+      ? TRIGGERS.filter((t) => t !== 'scroll')
+      : hasLoop && !hasEntrance
+        ? ['appear', 'inView']
+        : hasEntrance && !hasLoop && !effects.some((e) => e.stagger)
+          ? ['loop']
+          : [];
+  const addable = [...direct, ...layered];
 
   return (
     <Section
@@ -56,20 +75,65 @@ export function EffectsSection({
     >
       {picking && (
         <div className="grid grid-cols-3 gap-1">
-          {addable.map((trigger) => (
+          {addable.map((trigger) => {
+            const needsLayer = layered.includes(trigger);
+            return (
+              <button
+                key={trigger}
+                type="button"
+                title={needsLayer ? 'Adds a motion layer around this element' : undefined}
+                onClick={() => {
+                  setPicking(false);
+                  if (needsLayer) return setLayering(trigger);
+                  addEffect(nodeId, trigger);
+                  setOpenIndex(effects.length);
+                }}
+                className="flex h-7 items-center justify-center gap-1 rounded-control bg-control font-medium text-fg-2 hover:bg-control-hover hover:text-fg"
+              >
+                {TRIGGER_LABEL[trigger]}
+                {needsLayer && (
+                  <Layers size={11} className="text-fg-3" aria-label="needs a layer" />
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {layering && (
+        <div
+          role="dialog"
+          aria-label="Wrap in a motion layer"
+          className="flex flex-col gap-2 rounded-control bg-control p-2"
+        >
+          <p className="font-medium">Wrap in a motion layer?</p>
+          <p className="text-fg-2">
+            {component
+              ? 'A component cannot be animated directly. A <motion.div> around it will carry the effect.'
+              : layering === 'loop'
+                ? 'An entrance and a loop animate the same values. The entrance moves to a <motion.div> around this element, and the element keeps the loop.'
+                : 'An entrance and a loop animate the same values. A <motion.div> around this element takes the entrance, and the element keeps its loop.'}{' '}
+            This adds one element to the page.
+          </p>
+          <div className="flex gap-1">
             <button
-              key={trigger}
               type="button"
               onClick={() => {
-                addEffect(nodeId, trigger);
-                setOpenIndex(effects.length);
-                setPicking(false);
+                addEffect(nodeId, layering, true);
+                setLayering(null);
               }}
-              className="h-7 rounded-control bg-control font-medium text-fg-2 hover:bg-control-hover hover:text-fg"
+              className="h-7 rounded-control bg-accent px-2 font-medium text-white"
             >
-              {TRIGGER_LABEL[trigger]}
+              Wrap and add {TRIGGER_LABEL[layering]}
             </button>
-          ))}
+            <button
+              type="button"
+              onClick={() => setLayering(null)}
+              className="h-7 rounded-control px-2 font-medium text-fg-2 hover:bg-control-hover hover:text-fg"
+            >
+              Cancel
+            </button>
+          </div>
         </div>
       )}
 
@@ -88,7 +152,7 @@ export function EffectsSection({
         </p>
       )}
 
-      {effects.length === 0 && !picking && !inStagger && (
+      {effects.length === 0 && !picking && !layering && !inStagger && (
         <button
           type="button"
           onClick={() => setPicking(true)}
