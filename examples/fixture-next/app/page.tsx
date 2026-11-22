@@ -10,17 +10,18 @@ const features = [
 export default function Page() {
   return (
     <main className="flex flex-col gap-16 px-6 py-24">
-      <Hero title="Ship polished pages" />
       <section className="grid gap-4 md:grid-cols-3">
         {features.map((feature) => (
           <article key={feature.title} className="rounded-2xl bg-zinc-50 p-6">
-            <h3 className="font-semibold">{feature.title}</h3>
             <p className="text-sm text-zinc-500">{feature.body}</p>
+            <h3 className="font-semibold">{feature.title}</h3>
           </article>
         ))}
       </section>
+      <Hero title="Ship polished pages" />
       <Counter />
       <Hero title="Same component, used twice" />
+      <div className="flex flex-col gap-4" />
     </main>
   );
 }
