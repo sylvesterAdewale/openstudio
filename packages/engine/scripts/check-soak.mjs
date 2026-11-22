@@ -65,10 +65,11 @@ try {
   await page.goto(engine.url);
   await page.getByRole('button', { name: /app\/page\.tsx/ }).click();
   await page
-    .frameLocator('iframe[title="Desktop preview"]')
+    .frameLocator('iframe[data-frame]')
     .locator('main[data-os]')
     .waitFor({ timeout: 60000 });
-  await page.getByRole('treeitem').getByRole('button', { name: 'section', exact: true }).click();
+  await page.locator('[data-layer="section"]').first().click();
+  await page.getByRole('tab', { name: 'Code', exact: true }).click();
   await page.locator('[data-code]').waitFor();
 
   const kinds = Object.keys(EDITS_KINDS);
@@ -130,16 +131,14 @@ try {
     // The frames hot-reload more slowly than the files change; give them time to catch up.
     const waited = Date.now();
     let boxes = 0;
-    for (let t = 0; t < 600 && boxes !== 3; t++) {
+    for (let t = 0; t < 600 && boxes !== 1; t++) {
       await page.waitForTimeout(100);
-      boxes = await page.locator('.border-2.border-accent').count();
+      boxes = await page.locator('[data-outline=selected]').count();
     }
     console.log(`       frames caught up after ${((Date.now() - waited) / 1000).toFixed(1)} s`);
-    const fine = boxes === 3;
+    const fine = boxes === 1;
     if (!fine) failed = true;
-    console.log(
-      `  ${fine ? 'ok  ' : 'FAIL'} and it is still outlined in all three frames (${boxes})`,
-    );
+    console.log(`  ${fine ? 'ok  ' : 'FAIL'} and it is still outlined in the frame (${boxes})`);
   }
 } catch (error) {
   failed = true;

@@ -40,7 +40,7 @@ export function IconButton({
   );
 }
 
-/** A titled block in the inspector, separated from its neighbours by a hairline. */
+/** A block in the inspector under a small uppercase heading (design mockup). */
 export function Section({
   title,
   action,
@@ -51,20 +51,20 @@ export function Section({
   children?: ReactNode;
 }) {
   return (
-    <section className="border-b border-line px-4 py-3">
+    <section className="px-3.5 pt-3">
       <header className="flex h-7 items-center justify-between">
-        <h3 className="font-semibold text-fg">{title}</h3>
+        <h3 className="text-[11px] tracking-[0.08em] text-fg-2 uppercase">{title}</h3>
         {action}
       </header>
-      {children && <div className="mt-1 flex flex-col gap-2">{children}</div>}
+      {children && <div className="mt-1.5 flex flex-col gap-1.5">{children}</div>}
     </section>
   );
 }
 
-/** Label on the left, control filling the right two thirds. */
+/** Label on the left, control filling the rest. */
 export function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="grid grid-cols-[76px_1fr] items-center gap-2">
+    <div className="grid grid-cols-[84px_1fr] items-center gap-2">
       <span className="truncate text-fg-2">{label}</span>
       <div className="flex min-w-0 gap-2">{children}</div>
     </div>

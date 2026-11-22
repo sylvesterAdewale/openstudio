@@ -65,6 +65,8 @@ export type OutlineNode = {
   animationLocked: boolean;
   /** Animated by its parent's stagger: its entrance is edited on the parent. */
   inStagger: boolean;
+  /** Its own literal text, shortened, for labels in Layers. `null` when it has none. */
+  text: string | null;
   children: OutlineNode[];
 };
 export type OutlineFile = {
@@ -520,6 +522,7 @@ export class Project {
       effects: motion.effects,
       animationLocked: motion.custom,
       inStagger: motion.inStagger ?? false,
+      text: textOf(tree.code, node),
       classes: node.classSegments
         ? node.classSegments.flatMap((r) =>
             tree.code.slice(r.start, r.end).split(/\s+/).filter(Boolean),
@@ -706,6 +709,18 @@ export class Project {
   instanceIndex(): InstanceIndex {
     return buildInstanceIndex([...this.trees.values()]);
   }
+}
+
+/** The literal text directly inside an element, on one line and at most 40 characters. */
+function textOf(code: string, node: NextNode): string | null {
+  const text = node.slots
+    .filter((s) => s.kind === 'text')
+    .map((s) => code.slice(s.range.start, s.range.end))
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!text) return null;
+  return text.length > 40 ? `${text.slice(0, 39)}…` : text;
 }
 
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

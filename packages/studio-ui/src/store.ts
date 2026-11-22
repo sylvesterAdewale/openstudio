@@ -11,7 +11,7 @@ import {
   type Transition,
   type Trigger,
 } from '@openstudio/core';
-import type { OutlineFile, OutlineNode } from '@openstudio/engine';
+import type { GitStatus, OutlineFile, OutlineNode } from '@openstudio/engine';
 import type { InstanceIndex } from '@openstudio/next';
 import { create } from 'zustand';
 import type { View } from './canvas/coords.js';
@@ -19,7 +19,7 @@ import { replay } from './canvas/preview.js';
 import { api, connect, hasToken, type Connection } from './engine.js';
 
 export type Breakpoint = 'desktop' | 'tablet' | 'phone';
-export type LeftTab = 'pages' | 'layers' | 'assets';
+export type InspectorTab = 'design' | 'animate' | 'code';
 export type Status = 'offline' | 'connecting' | 'connected' | 'disconnected';
 
 /** A selected node. `file` + `jsxPath` survive edits; `id` does not, so both are kept. */
@@ -46,7 +46,7 @@ type StudioState = {
   files: OutlineFile[];
   selection: Selection | null;
   hoverId: string | null;
-  leftTab: LeftTab;
+  inspectorTab: InspectorTab;
   breakpoint: Breakpoint;
   view: View;
   /** Short message for the user, e.g. why an op was refused. */
@@ -60,6 +60,10 @@ type StudioState = {
   userPresets: Preset[];
   /** Why entries of that file were skipped. */
   presetProblems: string[];
+  /** The project folder's name, for the top bar. */
+  projectName: string;
+  /** Uncommitted changes in the project, or `null` before the first look. */
+  git: GitStatus | null;
 
   init(): void;
   say(message: string): void;
@@ -67,7 +71,7 @@ type StudioState = {
   closeRoute(): void;
   select(id: string | null): Promise<void>;
   setHover(id: string | null): void;
-  setLeftTab(tab: LeftTab): void;
+  setInspectorTab(tab: InspectorTab): void;
   setBreakpoint(bp: Breakpoint): void;
   setView(view: View): void;
   run(op: NodeOp): Promise<void>;
@@ -83,9 +87,14 @@ type StudioState = {
   addEffect(key: string, trigger: Trigger, layer?: boolean): void;
   applyPreset(key: string, index: number, presetId: string): void;
   loadPresets(): Promise<void>;
+  loadGit(): Promise<void>;
+  /** Commits exactly `files` with `message`. Resolves true when committed. */
+  commit(message: string, files: string[]): Promise<boolean>;
   /** Saves the effect at `index` as a preset in the project. Resolves true when written. */
   savePreset(index: number, name: string): Promise<boolean>;
   setTransition(key: string, index: number, transition: Transition): void;
+  /** Switches the entrance at `index` between Appear and In view. */
+  setTrigger(index: number, trigger: 'appear' | 'inView'): void;
   /** Staggers the entrance at `index` over the element's children, or stops staggering. */
   setStagger(index: number, stagger: Animation['stagger']): void;
   /** Sets the start and end states of the effect at `index`. */
@@ -257,6 +266,8 @@ export const useStudio = create<StudioState>((set, get) => {
 
   const settle = async (reply: Awaited<ReturnType<Connection['send']>>, selectedRef?: NodeRef) => {
     if (reply.type === 'rejected') return notify(reply.message);
+    void get().loadGit();
+    if (reply.type !== 'applied') return;
     const moved = selectedRef
       ? reply.remapped.find((r) => r.from.start === selectedRef.start)?.to
       : undefined;
@@ -270,7 +281,9 @@ export const useStudio = create<StudioState>((set, get) => {
     files: [],
     selection: null,
     hoverId: null,
-    leftTab: 'layers',
+    inspectorTab: 'animate',
+    projectName: '',
+    git: null,
     breakpoint: 'desktop',
     view: { pan: { x: 48, y: 72 }, zoom: 0.4 },
     notice: null,
@@ -287,6 +300,11 @@ export const useStudio = create<StudioState>((set, get) => {
         onOpen: () => {
           set({ status: 'connected' });
           void get().loadPresets();
+          void get().loadGit();
+          void api.project().then(
+            ({ name }) => set({ projectName: name }),
+            () => {},
+          );
           void api
             .routes()
             .then((routes) => {
@@ -298,14 +316,17 @@ export const useStudio = create<StudioState>((set, get) => {
             .catch((error) => notify(String(error)));
         },
         onClose: () => set({ status: 'disconnected' }),
-        onFileChanged: () => void refresh().catch(() => {}),
+        onFileChanged: () => {
+          void refresh().catch(() => {});
+          void get().loadGit();
+        },
         onPresetsChanged: () => void get().loadPresets(),
       });
     },
 
     openRoute: async (path) => {
       history.replaceState(null, '', `${keepSearch()}#${path}`);
-      set({ route: path, files: [], selection: null, hoverId: null, leftTab: 'layers' });
+      set({ route: path, files: [], selection: null, hoverId: null });
       try {
         set({ files: await api.outline(path) });
         set({ instances: await api.instances() });
@@ -337,7 +358,7 @@ export const useStudio = create<StudioState>((set, get) => {
     setHover: (hoverId) => {
       if (get().hoverId !== hoverId) set({ hoverId });
     },
-    setLeftTab: (leftTab) => set({ leftTab }),
+    setInspectorTab: (inspectorTab) => set({ inspectorTab }),
     setBreakpoint: (breakpoint) => set({ breakpoint }),
     setView: (view) => set({ view }),
 
@@ -437,6 +458,23 @@ export const useStudio = create<StudioState>((set, get) => {
       });
     },
 
+    loadGit: async () => {
+      const git = await api.git().catch(() => null);
+      if (git) set({ git });
+    },
+
+    commit: async (message, files) => {
+      if (!connection) return false;
+      const reply = await connection.send({ type: 'commit', message, files });
+      if (reply.type === 'rejected') {
+        notify(reply.message);
+        return false;
+      }
+      await get().loadGit();
+      if (reply.type === 'committed') notify(`Committed ${reply.hash}`);
+      return true;
+    },
+
     loadPresets: async () => {
       const { presets, problems } = await api
         .presets()
@@ -463,6 +501,17 @@ export const useStudio = create<StudioState>((set, get) => {
     setTransition: (_key, index, transition) => {
       const effect = selectedEffects(get())[index];
       if (effect) editEffect({ ...effect, transition });
+    },
+
+    setTrigger: (index, trigger) => {
+      const effect = selectedEffects(get())[index];
+      if (!effect || effect.trigger === trigger) return;
+      const { viewport, ...rest } = effect;
+      editEffect(
+        trigger === 'inView'
+          ? { ...rest, trigger, viewport: viewport ?? { once: true, amount: 0.3 } }
+          : { ...rest, trigger },
+      );
     },
 
     setStagger: (index, stagger) => {

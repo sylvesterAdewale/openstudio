@@ -1,31 +1,40 @@
 @import 'tailwindcss';
-@import '@fontsource-variable/inter';
+@import '@fontsource-variable/jetbrains-mono';
 
 /*
- * Editor design tokens. The studio is dark-only: near-black panels, a slightly lighter
- * canvas, filled controls with no borders, one blue accent, Inter at 12px.
+ * Editor design tokens, taken from the design mockup (decided 2026-11-21): dark-only,
+ * monospace everywhere, floating panels on a slightly lighter ground, filled controls,
+ * one lime accent with dark text on it.
  */
 @theme {
-  --font-sans: 'Inter Variable', Inter, ui-sans-serif, system-ui, sans-serif;
-  --font-mono: ui-monospace, 'SF Mono', 'Cascadia Code', Menlo, monospace;
+  --font-sans: 'JetBrains Mono Variable', ui-monospace, 'SF Mono', 'Cascadia Code', monospace;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, 'SF Mono', 'Cascadia Code', monospace;
 
-  --color-panel: #111111;
-  --color-canvas: #1a1a1a;
-  --color-control: #222222;
-  --color-control-hover: #2b2b2b;
-  --color-control-active: #333333;
-  --color-line: #222222;
+  /* The ground the panels float on, and the panels themselves. */
+  --color-app: #171a21;
+  --color-panel: #0f1115;
+  --color-canvas: #0f1115;
+  /* Filled rows and controls inside a panel. */
+  --color-control: #171a21;
+  --color-control-hover: #1f232b;
+  --color-control-active: #2a2e37;
+  --color-line: #2a2e37;
+  --color-selected: #000000;
 
   --color-fg: #ffffff;
-  --color-fg-2: #999999;
-  --color-fg-3: #666666;
+  --color-fg-2: #9aa0ab;
+  --color-fg-3: #6b717c;
 
-  --color-accent: #0099ff;
-  --color-accent-soft: rgb(0 153 255 / 0.15);
+  --color-accent: #c6f36b;
+  --color-accent-light: #e6f8bf;
+  --color-accent-soft: rgb(198 243 107 / 0.12);
+  --color-on-accent: #0f1115;
+  --color-code: #bbe667;
+  --color-muted-bar: #9aa0ab;
   --color-warn: #ffaa00;
 
-  --radius-control: 8px;
-  --radius-card: 12px;
+  --radius-control: 4px;
+  --radius-card: 8px;
 }
 
 html,
@@ -35,12 +44,11 @@ body,
 }
 
 body {
-  background: var(--color-panel);
+  background: var(--color-app);
   color: var(--color-fg);
   font-family: var(--font-sans);
   font-size: 12px;
-  line-height: 1.4;
-  font-feature-settings: 'cv11', 'ss03';
+  line-height: 1.45;
   -webkit-font-smoothing: antialiased;
   user-select: none;
   overflow: hidden;
@@ -49,7 +57,7 @@ body {
 /* Thin, quiet scrollbars inside panels. */
 * {
   scrollbar-width: thin;
-  scrollbar-color: #333 transparent;
+  scrollbar-color: #2a2e37 transparent;
 }
 
 input[type='number']::-webkit-inner-spin-button,

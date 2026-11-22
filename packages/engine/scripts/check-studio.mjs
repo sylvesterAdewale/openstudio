@@ -1,5 +1,5 @@
 // Drives the real studio UI in a browser against the fixture app.
-//   dashboard -> open a page -> three live frames -> select from Layers and from the canvas
+//   dashboard -> open a page -> the live frame -> select from Layers and from the canvas
 //   -> add a class in the inspector -> the file and all frames change -> undo with Ctrl+Z
 // Run with: pnpm test:studio     Pass a folder as the first argument to save screenshots.
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -56,52 +56,70 @@ try {
 
   console.log('Editor');
   await card.click();
-  const desktop = page.frameLocator('iframe[title="Desktop preview"]');
-  const phone = page.frameLocator('iframe[title="Phone preview"]');
+  // One frame at a time; the top bar switches it.
+  const desktop = page.frameLocator('iframe[data-frame]');
+  const frameButton = (name) => page.getByRole('radio', { name, exact: true });
+  const tab = (name) => page.getByRole('tab', { name, exact: true }).click();
   await desktop.locator('main[data-os]').waitFor({ timeout: 30000 });
-  await phone.locator('main[data-os]').waitFor({ timeout: 30000 });
-  check('three frames show the running app', (await page.locator('iframe').count()) === 3);
-  const columns = (frame) =>
-    frame
-      .locator('section.grid')
-      .evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length);
+  check('one frame shows the running app', (await page.locator('iframe:visible').count()) === 1);
+  // Wait for the page's styles to reach the expected layout; never read just once.
+  const columns = async (expected) => {
+    let n = 0;
+    for (let i = 0; i < 150 && n !== expected; i++) {
+      n = await desktop
+        .locator('section.grid')
+        .evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length)
+        .catch(() => 0);
+      if (n !== expected) await page.waitForTimeout(100);
+    }
+    return n;
+  };
+  const desktopColumns = await columns(3);
+  await frameButton('Phone').click();
+  await page.locator('iframe[data-frame="phone"]').waitFor();
+  await desktop.locator('main[data-os]').waitFor({ timeout: 30000 });
+  const phoneColumns = await columns(1);
+  await frameButton('Desktop').click();
+  await page.locator('iframe[data-frame="desktop"]').waitFor();
+  await desktop.locator('main[data-os]').waitFor({ timeout: 30000 });
   check(
-    'frames are at real breakpoint widths',
-    (await columns(desktop)) === 3 && (await columns(phone)) === 1,
+    'the frame switch shows the page at real breakpoint widths',
+    desktopColumns === 3 && phoneColumns === 1,
+    `${desktopColumns} / ${phoneColumns}`,
   );
-  check('Layers shows the page file', (await page.getByText('app/page.tsx').count()) >= 1);
+  check('Layers shows the page file', (await page.getByTitle('app/page.tsx').count()) >= 1);
+  await tab('Design');
 
   console.log('Select from Layers, edit classes');
-  await page.getByRole('treeitem').getByRole('button', { name: 'section', exact: true }).click();
+  await page.locator('[data-layer="section"]').first().click();
   await page.getByText('md:grid-cols-3', { exact: true }).waitFor();
-  const boxes = () => page.locator('.border-2.border-accent').count();
+  const boxes = () => page.locator('[data-outline=selected]').count();
   await page.waitForFunction(
-    () => document.querySelectorAll('.border-2.border-accent').length === 3,
+    () => document.querySelectorAll('[data-outline=selected]').length === 1,
   );
-  check('selection is outlined in all three frames', (await boxes()) === 3);
+  check('the selection is outlined in the frame', (await boxes()) === 1);
   await shot('selected');
 
   // Mobile-first: the Phone frame edits base classes, Tablet writes md:, Desktop writes lg:.
   const addClass = async (frameButton, token) => {
-    await page.getByRole('button', { name: frameButton }).click();
+    await page.getByRole('radio', { name: frameButton, exact: true }).click();
     await page.getByLabel('Add classes').fill(token);
     await page.getByLabel('Add classes').press('Enter');
   };
   const before = 'md:grid-cols-3"';
   const firstEdit = Date.now();
-  await addClass('Phone · 390', 'os-ui-probe');
+  await addClass('Phone', 'os-ui-probe');
   const written = await fileBecomes(original.replace(before, 'md:grid-cols-3 os-ui-probe"'));
   const wroteAfter = Date.now() - firstEdit;
   // The first edit after a cold start pays for the dev server's first recompile.
   const reached = await Promise.all([
     desktop.locator('section.os-ui-probe').waitFor({ timeout: 90000 }),
-    phone.locator('section.os-ui-probe').waitFor({ timeout: 90000 }),
   ]).then(
     () => true,
     () => false,
   );
   check(
-    'the edit reaches every frame',
+    'the edit reaches the frame',
     written && reached,
     `file written after ${wroteAfter} ms, frames updated after ${Date.now() - firstEdit} ms`,
   );
@@ -112,16 +130,16 @@ try {
   await page.getByText('os-ui-probe', { exact: true }).waitFor();
   check(
     'the selection survived the edit',
-    (await page.getByRole('heading', { name: 'section' }).count()) === 1,
+    (await page.getByRole('heading', { name: 'section', exact: true }).count()) === 1,
   );
   await page.waitForFunction(
-    () => document.querySelectorAll('.border-2.border-accent').length === 3,
+    () => document.querySelectorAll('[data-outline=selected]').length === 1,
   );
   check('and is still outlined', true);
 
-  await addClass('Tablet · 768', 'os-tab');
+  await addClass('Tablet', 'os-tab');
   await page.getByText('md:os-tab', { exact: true }).waitFor({ timeout: 15000 });
-  await addClass('Desktop · 1440', 'os-desk xl:os-explicit');
+  await addClass('Desktop', 'os-desk xl:os-explicit');
   await page.getByText('lg:os-desk', { exact: true }).waitFor({ timeout: 15000 });
   check(
     'Tablet writes md:, Desktop writes lg:, an explicit prefix is kept as typed',
@@ -153,9 +171,11 @@ try {
     await page.locator('[data-canvas]').click({ position: { x: 5, y: 5 } });
     await page.keyboard.press('Control+z');
   };
+  // A Layers row that can be dragged, by element name.
   const row = (name) =>
-    page.locator('[draggable="true"]', { hasText: new RegExp('^' + name + '$') });
+    page.locator('[draggable="true"]').filter({ has: page.locator(`[data-layer="${name}"]`) });
   await row('section').click();
+  await page.getByRole('button', { name: 'Insert', exact: true }).click();
   await page
     .getByRole('group', { name: 'Insert' })
     .getByRole('button', { name: 'Heading' })
@@ -174,7 +194,7 @@ try {
   check('undo removes it again', readFileSync(pageFile, 'utf8') === original);
 
   await row('Counter').dragTo(row('section'), { targetPosition: { x: 60, y: 3 } });
-  await page.getByRole('heading', { name: 'Counter' }).waitFor({ timeout: 15000 });
+  await page.getByRole('heading', { name: 'Counter', exact: true }).waitFor({ timeout: 15000 });
   const counterLine = '      <Counter />\n';
   const movedUp = original
     .replace(counterLine, '')
@@ -182,11 +202,11 @@ try {
   check('dragging a row above another moves the element in source', await fileBecomes(movedUp));
   check(
     'the selection follows the moved element',
-    (await page.getByRole('heading', { name: 'Counter' }).count()) === 1,
+    (await page.getByRole('heading', { name: 'Counter', exact: true }).count()) === 1,
   );
   await page.waitForFunction(
     () => {
-      const frame = document.querySelector('iframe[title="Desktop preview"]');
+      const frame = document.querySelector('iframe[data-frame]');
       const main = frame?.contentDocument?.querySelector('main');
       return main?.children[1]?.tagName === 'BUTTON';
     },
@@ -198,7 +218,7 @@ try {
   await page.waitForTimeout(600);
   check('undo puts it back byte for byte', readFileSync(pageFile, 'utf8') === original);
 
-  const rootRow = page.getByRole('treeitem').getByRole('button', { name: 'main', exact: true });
+  const rootRow = page.locator('[data-layer="main"]');
   check(
     'a component root cannot be dragged',
     (await row('main').count()) === 0 && (await rootRow.count()) === 1,
@@ -206,12 +226,11 @@ try {
 
   console.log('Style inspector');
   await row('section').click();
-  const frameButton = (name) => page.getByRole('button', { name });
   const gap = page.getByLabel('Gap', { exact: true });
   const was = 'grid gap-4 md:grid-cols-3';
   const classesAre = (list) => fileBecomes(original.replace(was, list));
 
-  await frameButton('Phone · 390').click();
+  await frameButton('Phone').click();
   check(
     'controls show what the classes mean',
     (await gap.inputValue()) === '4' && (await page.getByLabel('Display').inputValue()) === 'grid',
@@ -222,7 +241,7 @@ try {
     await classesAre('grid md:grid-cols-3 gap-8'),
   );
 
-  await frameButton('Tablet · 768').click();
+  await frameButton('Tablet').click();
   check(
     'Tablet shows the inherited base value',
     (await gap.inputValue()) === '8' && (await page.getByText('from base').count()) >= 1,
@@ -240,20 +259,25 @@ try {
     await classesAre('grid md:grid-cols-3 gap-8 md:gap-2 md:bg-zinc-50'),
   );
 
-  const gapOf = (title) =>
-    page.evaluate((t) => {
-      const el = document
-        .querySelector('iframe[title="' + t + '"]')
-        ?.contentDocument?.querySelector('section.grid');
-      return el ? getComputedStyle(el).rowGap : null;
-    }, title);
-  let gaps = '';
-  for (let i = 0; i < 150; i++) {
-    gaps = (await gapOf('Phone preview')) + ' / ' + (await gapOf('Desktop preview'));
-    if (gaps === '32px / 8px') break;
-    await page.waitForTimeout(100);
-  }
-  check('the frames really differ: 32px on Phone, 8px from Tablet up', gaps === '32px / 8px', gaps);
+  // The page really differs: 32px on Phone, 8px from Tablet up. One frame at a time.
+  const gapIn = async (frame) => {
+    await frameButton(frame).click();
+    await page.locator(`iframe[data-frame="${frame.toLowerCase()}"]`).waitFor();
+    for (let i = 0; i < 150; i++) {
+      const gap = await page.evaluate(() => {
+        const el = document
+          .querySelector('iframe[data-frame]')
+          ?.contentDocument?.querySelector('section.grid');
+        return el ? getComputedStyle(el).rowGap : null;
+      });
+      if (gap === (frame === 'Phone' ? '32px' : '8px')) return gap;
+      await page.waitForTimeout(100);
+    }
+    return 'unchanged';
+  };
+  const gaps = (await gapIn('Phone')) + ' / ' + (await gapIn('Desktop'));
+  check('the page really differs: 32px on Phone, 8px from Tablet up', gaps === '32px / 8px', gaps);
+  await frameButton('Tablet').click();
 
   await page.getByLabel('Fill').fill('not a colour');
   await page.getByLabel('Fill').press('Enter');
@@ -271,7 +295,9 @@ try {
       await page.waitForTimeout(100);
   }
   check('three undos restore the file byte for byte', await fileBecomes(original));
-  await frameButton('Desktop · 1440').click();
+  await frameButton('Desktop').click();
+  await page.locator('iframe[data-frame="desktop"]').waitFor();
+  await desktop.locator('main[data-os]').waitFor({ timeout: 30000 });
 
   console.log('Duplicate');
   await row('Counter').click();
@@ -279,7 +305,7 @@ try {
   await page.waitForFunction(
     () =>
       document
-        .querySelector('iframe[title="Desktop preview"]')
+        .querySelector('iframe[data-frame]')
         ?.contentDocument?.querySelectorAll('main > button[data-os]').length === 2,
     null,
     { timeout: 15000 },
@@ -295,7 +321,7 @@ try {
   await page.waitForFunction(
     () =>
       document
-        .querySelector('iframe[title="Desktop preview"]')
+        .querySelector('iframe[data-frame]')
         ?.contentDocument?.querySelectorAll('main > button[data-os]').length === 1,
     null,
     { timeout: 15000 },
@@ -320,7 +346,7 @@ try {
     y: gridBox.y + 1,
   });
   check('a drop line is shown while dragging', shown === 1);
-  await page.getByRole('heading', { name: 'Counter' }).waitFor({ timeout: 15000 });
+  await page.getByRole('heading', { name: 'Counter', exact: true }).waitFor({ timeout: 15000 });
   const draggedOk = await fileBecomes(movedUp);
   const shape = () =>
     (readFileSync(pageFile, 'utf8').match(/^ {6}<[A-Za-z]+/gm) ?? [])
@@ -339,7 +365,7 @@ try {
   // The undo re-renders the page. Measure positions only once the old order is back.
   await page.waitForFunction(
     () => {
-      const frame = document.querySelector('iframe[title="Desktop preview"]');
+      const frame = document.querySelector('iframe[data-frame]');
       const main = frame?.contentDocument?.querySelector('main');
       return main?.children[1]?.tagName === 'SECTION' && main.children[2]?.tagName === 'BUTTON';
     },
@@ -362,12 +388,12 @@ try {
 
   console.log('Select on the canvas');
   await desktop.locator('h1').first().click();
-  await page.getByText('components/Hero.tsx').first().waitFor();
+  await page.getByTitle('components/Hero.tsx').first().waitFor();
   check('a click resolves into the component file', true);
   await page.waitForFunction(
-    () => document.querySelectorAll('.border-2.border-accent').length === 6,
+    () => document.querySelectorAll('[data-outline=selected]').length === 2,
   );
-  check('both <Hero /> headings are outlined in every frame', (await boxes()) === 6);
+  check('both <Hero /> headings are outlined', (await boxes()) === 2);
   check(
     'the app did not handle the click',
     (await desktop.locator('button[data-os]').textContent()).includes('Clicked 0 times'),
@@ -381,6 +407,7 @@ try {
 
   console.log('Effects: real Motion code');
   await row('section').click();
+  await tab('Animate');
   const fileHas = async (text) => {
     for (let i = 0; i < 80; i++) {
       const now = readFileSync(pageFile, 'utf8');
@@ -420,12 +447,51 @@ try {
           .filter((l) => /motion|initial|whileInView|viewport|transition/.test(l))
           .join(' | '),
   );
-  await page.getByRole('heading', { name: 'motion.section' }).waitFor({ timeout: 15000 });
+  await page
+    .getByRole('heading', { name: 'motion.section', exact: true })
+    .waitFor({ timeout: 15000 });
   check('the selection follows the element under its new name', true);
+
+  // The Timeline: a bar per animated property; dragging writes the timing.
+  const bar = page.getByRole('slider', { name: 'section · opacity timing' });
+  await bar.waitFor({ timeout: 10000 });
+  check(
+    'the Timeline shows a bar per animated property',
+    (await page.getByRole('slider', { name: 'section · y timing' }).count()) === 1,
+  );
+  const dragBy = async (locator, dx) => {
+    const b = await locator.boundingBox();
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(b.x + b.width / 2 + dx, b.y + b.height / 2, { steps: 8 });
+    await page.mouse.up();
+  };
+  const trackWidth = (await bar.locator('xpath=..').boundingBox()).width;
+  const seconds = (s) => (trackWidth / 1.2) * s; // the scale is 0 to 1.2s here
+  await dragBy(bar.locator('[data-grip="end"]'), seconds(0.2));
+  check(
+    'dragging the end of a bar changes the duration',
+    await fileHas("transition={{ type: 'spring', duration: 0.8, bounce: 0.2 }}"),
+  );
+  await dragBy(bar, seconds(0.1));
+  check(
+    'dragging the bar sets a delay',
+    await fileHas(
+      /transition=\{\{ type: 'spring', duration: 0\.8, bounce: 0\.2, delay: 0\.1\d? \}\}/,
+    ),
+  );
+  await shot('timeline');
+  await page.locator('[data-canvas]').click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press('Control+z');
+  await page.waitForTimeout(400);
+  await page.keyboard.press('Control+z');
+  check('two undos take the timeline edits back', await fileBecomes(animated));
+  await row('motion.section').click();
+  await tab('Animate');
   await page.waitForFunction(
     () => {
       const el = document
-        .querySelector('iframe[title="Desktop preview"]')
+        .querySelector('iframe[data-frame]')
         ?.contentDocument?.querySelector('main > section.grid');
       return !!el && el.getAttribute('style') !== null && getComputedStyle(el).opacity === '1';
     },
@@ -437,10 +503,10 @@ try {
   // Live preview: the frame's own Motion replays the effect on the real element.
   const target = () =>
     document
-      .querySelector('iframe[title="Desktop preview"]')
+      .querySelector('iframe[data-frame]')
       ?.contentDocument?.querySelector('main > section.grid');
   await page.waitForFunction(
-    () => !!document.querySelector('iframe[title="Desktop preview"]')?.contentWindow?.Motion,
+    () => !!document.querySelector('iframe[data-frame]')?.contentWindow?.Motion,
     null,
     { timeout: 20000 },
   );
@@ -534,7 +600,7 @@ try {
     await fileHas(/ease: \[0\.\d+, 0\.\d+, 0\.58, 1\]/),
   );
   await shot('curve-drag');
-  await page.getByRole('button', { name: 'easeOut', exact: true }).click();
+  await page.getByLabel('Easing', { exact: true }).selectOption('easeOut');
   check('a named easing replaces the curve', await fileHas("ease: 'easeOut'"));
 
   // Saving the effect as the project's own preset.
@@ -617,7 +683,7 @@ try {
   const staggerGroup = page.getByRole('radiogroup', { name: 'Stagger children' });
   // The open card was Hover, just removed: open In view.
   if ((await staggerGroup.count()) === 0) {
-    await page.getByRole('button', { name: /^In view/ }).click();
+    await page.getByRole('tab', { name: 'In view', exact: true }).click();
   }
   await staggerGroup.getByRole('radio', { name: 'Stagger' }).click();
   check(
@@ -639,7 +705,7 @@ try {
     await page
       .waitForFunction(
         () => {
-          const doc = document.querySelector('iframe[title="Desktop preview"]')?.contentDocument;
+          const doc = document.querySelector('iframe[data-frame]')?.contentDocument;
           const cards = doc
             ? Array.from(doc.querySelectorAll('main > section.grid > article'))
             : [];
@@ -657,7 +723,7 @@ try {
   );
   await shot('stagger');
   // Rendered by .map(), so its Layers row is selectable but not draggable.
-  await page.getByText('motion.article', { exact: true }).first().click();
+  await page.locator('[data-layer="motion.article"]').first().click();
   await page.getByText("Its entrance comes from its parent's stagger.").waitFor({ timeout: 5000 });
   await page.getByRole('button', { name: 'Add effect' }).click();
   await page.getByRole('button', { name: 'Hover', exact: true }).waitFor({ timeout: 5000 });
@@ -668,7 +734,9 @@ try {
       (await page.getByRole('button', { name: 'Press', exact: true }).count()) === 1,
   );
   await page.getByRole('button', { name: 'Edit it on the parent' }).click();
-  await page.getByRole('heading', { name: 'motion.section' }).waitFor({ timeout: 5000 });
+  await page
+    .getByRole('heading', { name: 'motion.section', exact: true })
+    .waitFor({ timeout: 5000 });
   await staggerGroup.getByRole('radio', { name: 'Off' }).click();
   for (let i = 0; i < 80 && readFileSync(pageFile, 'utf8').includes('variants'); i++) {
     await page.waitForTimeout(100);
@@ -710,13 +778,14 @@ try {
       /<motion\.div\n\s+initial=\{\{ opacity: 0 \}\}\n\s+animate=\{\{ opacity: 1 \}\}\n[^<]*>\n\s+<Counter \/>\n\s+<\/motion\.div>/,
     ),
   );
-  await page.getByRole('heading', { name: 'motion.div' }).waitFor({ timeout: 15000 });
+  await page.getByRole('heading', { name: 'motion.div', exact: true }).waitFor({ timeout: 15000 });
   check('and selects the wrapper, where the effect lives', true);
   await page.keyboard.press('Control+z');
   check('one undo takes the wrapper away', await fileBecomes(original));
 
   console.log('Code panel and wrap');
   await row('Counter').click();
+  await tab('Code');
   const counterAt = original.slice(0, original.indexOf('<Counter')).split('\n').length;
   await page.locator('[data-code]').waitFor({ timeout: 10000 });
   check(
@@ -724,6 +793,7 @@ try {
     (await page.locator('[data-code]').textContent()) === '<Counter />' &&
       (await page.getByText('app/page.tsx:' + counterAt, { exact: true }).count()) === 1,
   );
+  await tab('Design');
   await page.getByRole('button', { name: 'Wrap in stack' }).click();
   check(
     'Wrap in stack puts a flex container around the element',
@@ -734,7 +804,7 @@ try {
       ),
     ),
   );
-  await page.getByRole('heading', { name: 'div' }).waitFor({ timeout: 15000 });
+  await page.getByRole('heading', { name: 'div', exact: true }).waitFor({ timeout: 15000 });
   check('the selection moves to the new container', true);
   await undoFromCanvas();
   check('undo unwraps it', await fileBecomes(original));
@@ -781,7 +851,7 @@ try {
   );
 
   console.log('New page');
-  await page.getByRole('button', { name: 'Back to pages' }).click();
+  await page.getByRole('button', { name: 'All pages' }).click();
   await page.getByRole('button', { name: 'New page' }).click();
   await page.getByLabel('New page path').fill('Bad Path');
   await page.getByLabel('New page path').press('Enter');
@@ -794,7 +864,7 @@ try {
     'a new page is created, opened and rendered',
     existsSync(path.join(root, 'app/pricing/page.tsx')),
   );
-  await page.getByRole('button', { name: 'Back to pages' }).click();
+  await page.getByRole('button', { name: 'All pages' }).click();
   check(
     'and is listed on the dashboard',
     (await page.getByRole('button', { name: /app\/pricing\/page\.tsx/ }).count()) === 1,

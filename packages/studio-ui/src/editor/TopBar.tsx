@@ -1,92 +1,92 @@
-import { Minus, Monitor, Plus, Redo2, Smartphone, Tablet, Undo2 } from 'lucide-react';
-import { fit, zoomAt } from '../canvas/coords.js';
 import { useStudio, type Breakpoint } from '../store.js';
-import { IconButton, Logo, Pill } from '../ui.js';
+import { cx } from '../ui.js';
+import { CommitButton } from './Commit.js';
 
-const BREAKPOINTS: { id: Breakpoint; label: string; icon: typeof Monitor }[] = [
-  { id: 'desktop', label: 'Desktop · 1440', icon: Monitor },
-  { id: 'tablet', label: 'Tablet · 768', icon: Tablet },
-  { id: 'phone', label: 'Phone · 390', icon: Smartphone },
+const BREAKPOINTS: { id: Breakpoint; label: string; width: number }[] = [
+  { id: 'desktop', label: 'Desktop', width: 1440 },
+  { id: 'tablet', label: 'Tablet', width: 768 },
+  { id: 'phone', label: 'Phone', width: 390 },
 ];
 
+/** Window dots and file path; the frame switch; live status, Preview and Commit. */
 export function TopBar() {
   const route = useStudio((s) => s.route);
+  const routes = useStudio((s) => s.routes);
   const status = useStudio((s) => s.status);
+  const project = useStudio((s) => s.projectName);
   const closeRoute = useStudio((s) => s.closeRoute);
   const breakpoint = useStudio((s) => s.breakpoint);
   const setBreakpoint = useStudio((s) => s.setBreakpoint);
-  const view = useStudio((s) => s.view);
-  const setView = useStudio((s) => s.setView);
-  const undo = useStudio((s) => s.undo);
-  const redo = useStudio((s) => s.redo);
-
-  /** Zoom buttons zoom around the middle of the canvas. */
-  const zoomBy = (factor: number) => {
-    const canvas = document.querySelector('[data-canvas]')?.getBoundingClientRect();
-    setView(
-      zoomAt(view, { x: (canvas?.width ?? 800) / 2, y: (canvas?.height ?? 600) / 2 }, factor),
-    );
-  };
-  const zoomToFit = () => {
-    const canvas = document.querySelector('[data-canvas]')?.getBoundingClientRect();
-    if (canvas) setView(fit({ x: 0, y: 0, width: 2838, height: 900 }, canvas));
-  };
+  const file = routes.find((r) => r.path === route)?.file ?? '';
+  const crumbs = [project, ...file.split('/')].filter(Boolean);
 
   return (
-    <header className="grid grid-cols-[1fr_auto_1fr] items-center border-b border-line px-2">
-      <div className="flex items-center gap-1">
+    <header className="grid grid-cols-[1fr_auto_1fr] items-center border-b border-line px-5">
+      <div className="flex min-w-0 items-center gap-5">
         <button
           type="button"
           onClick={closeRoute}
-          title="Back to pages"
-          aria-label="Back to pages"
-          className="grid size-8 place-items-center rounded-control hover:bg-control"
+          title="All pages"
+          aria-label="All pages"
+          className="group flex gap-2 py-2"
         >
-          <Logo />
-        </button>
-        <span className="mx-1 h-4 w-px bg-line" />
-        <IconButton label="Undo (Ctrl+Z)" onClick={() => void undo()}>
-          <Undo2 size={15} />
-        </IconButton>
-        <IconButton label="Redo (Ctrl+Shift+Z)" onClick={() => void redo()}>
-          <Redo2 size={15} />
-        </IconButton>
-      </div>
-
-      <div className="flex items-center gap-2">
-        <span className="font-mono font-semibold">{route}</span>
-        {status !== 'connected' && <Pill tone="warn">Engine {status}</Pill>}
-      </div>
-
-      <div className="flex items-center justify-end gap-2">
-        <div className="flex items-center gap-0.5">
-          {BREAKPOINTS.map(({ id, label, icon: Icon }) => (
-            <IconButton
-              key={id}
-              label={label}
-              active={breakpoint === id}
-              onClick={() => setBreakpoint(id)}
-            >
-              <Icon size={15} />
-            </IconButton>
+          {[0, 1, 2].map((i) => (
+            <span
+              key={i}
+              className="size-2.5 rounded-full bg-control-active transition-colors group-hover:bg-fg-3"
+            />
           ))}
-        </div>
-        <div className="flex h-7 items-center rounded-control bg-control">
-          <IconButton label="Zoom out" onClick={() => zoomBy(1 / 1.25)}>
-            <Minus size={13} />
-          </IconButton>
+        </button>
+        <span className="truncate text-fg-2" title={file}>
+          {crumbs.join(' / ')}
+        </span>
+      </div>
+
+      <div
+        role="radiogroup"
+        aria-label="Frame"
+        className="flex rounded-card border border-line bg-panel p-1"
+      >
+        {BREAKPOINTS.map((b) => (
           <button
+            key={b.id}
             type="button"
-            title="Zoom to fit"
-            onClick={zoomToFit}
-            className="w-10 text-center tabular-nums text-fg"
+            role="radio"
+            aria-checked={breakpoint === b.id}
+            title={`${b.label} · ${b.width}px`}
+            onClick={() => setBreakpoint(b.id)}
+            className={cx(
+              'h-6 rounded-control px-3 transition-colors',
+              breakpoint === b.id ? 'bg-control-active text-fg' : 'text-fg-2 hover:text-fg',
+            )}
           >
-            {Math.round(view.zoom * 100)}%
+            {b.label}
           </button>
-          <IconButton label="Zoom in" onClick={() => zoomBy(1.25)}>
-            <Plus size={13} />
-          </IconButton>
-        </div>
+        ))}
+      </div>
+
+      <div className="flex items-center justify-end gap-3">
+        {status === 'connected' ? (
+          <span className="flex items-center gap-2 text-accent">
+            <span className="size-1.5 rounded-full bg-accent" />
+            Live · {location.host}
+          </span>
+        ) : (
+          <span className="flex items-center gap-2 text-warn" role="status">
+            <span className="size-1.5 rounded-full bg-warn" />
+            Engine {status}
+          </span>
+        )}
+        <button
+          type="button"
+          disabled={route === null}
+          onClick={() => route && window.open(route, '_blank', 'noopener')}
+          title="Open this page in a new tab, as it runs"
+          className="h-7 rounded-control border border-line bg-control px-2.5 text-fg hover:bg-control-hover"
+        >
+          Preview
+        </button>
+        <CommitButton />
       </div>
     </header>
   );

@@ -1,17 +1,11 @@
 import type { NewNode } from '@openstudio/core';
 import type { OutlineNode } from '@openstudio/engine';
-import { ChevronDown, ChevronRight, File, Lock } from 'lucide-react';
-import { useState, type DragEvent } from 'react';
-import { locate, useStudio, type LeftTab } from '../store.js';
+import { Lock, Plus } from 'lucide-react';
+import { useState, type DragEvent, type ReactNode } from 'react';
+import { locate, useStudio } from '../store.js';
 import { cx } from '../ui.js';
 
-const TABS: { id: LeftTab; label: string }[] = [
-  { id: 'pages', label: 'Pages' },
-  { id: 'layers', label: 'Layers' },
-  { id: 'assets', label: 'Assets' },
-];
-
-/** What the Insert strip can add. Plain elements with Tailwind classes, nothing custom. */
+/** What Insert can add. Plain elements with Tailwind classes, nothing custom. */
 const INSERTS: { label: string; node: NewNode }[] = [
   { label: 'Section', node: { tag: 'section', classes: ['px-6', 'py-16'] } },
   { label: 'Stack', node: { tag: 'div', classes: ['flex', 'flex-col', 'gap-4'] } },
@@ -31,67 +25,73 @@ const INSERTS: { label: string; node: NewNode }[] = [
   },
 ];
 
+/** Layers of the open page, then the project's pages, in one panel (design mockup). */
 export function LeftPanel() {
-  const tab = useStudio((s) => s.leftTab);
-  const setTab = useStudio((s) => s.setLeftTab);
-
   return (
-    <aside className="flex min-h-0 flex-col border-r border-line">
-      <div
-        role="tablist"
-        className="flex h-11 shrink-0 items-center gap-4 border-b border-line px-4"
-      >
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            role="tab"
-            type="button"
-            aria-selected={tab === t.id}
-            onClick={() => setTab(t.id)}
-            className={cx(
-              'font-semibold transition-colors',
-              tab === t.id ? 'text-fg' : 'text-fg-3 hover:text-fg-2',
-            )}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
-
-      {tab === 'layers' && <InsertStrip />}
-      <div className="min-h-0 flex-1 overflow-y-auto p-2">
-        {tab === 'pages' && <Pages />}
-        {tab === 'layers' && <Layers />}
-        {tab === 'assets' && <p className="px-2 py-3 text-fg-3">Assets are not built yet.</p>}
+    <aside className="flex min-h-0 flex-col overflow-y-auto rounded-card bg-panel py-3">
+      <Heading action={<InsertMenu />}>Layers</Heading>
+      <Layers />
+      <div className="mt-5">
+        <Heading>Pages</Heading>
+        <Pages />
       </div>
     </aside>
   );
 }
 
+function Heading({ children, action }: { children: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="flex h-7 shrink-0 items-center justify-between pr-2 pl-3.5">
+      <h2 className="text-[11px] tracking-[0.08em] text-fg-2 uppercase">{children}</h2>
+      {action}
+    </div>
+  );
+}
+
 /** Adds a new element as the last child of whatever is selected. */
-function InsertStrip() {
+function InsertMenu() {
   const selection = useStudio((s) => s.selection);
   const run = useStudio((s) => s.run);
+  const [open, setOpen] = useState(false);
   return (
-    <div className="shrink-0 border-b border-line px-2 py-2">
-      <div className="flex flex-wrap gap-1" role="group" aria-label="Insert">
-        {INSERTS.map((item) => (
-          <button
-            key={item.label}
-            type="button"
-            disabled={!selection}
-            onClick={() => void run({ kind: 'insert', node: item.node })}
-            className="h-6 rounded-[6px] bg-control px-2 font-medium text-fg-2 enabled:hover:bg-control-hover enabled:hover:text-fg disabled:opacity-40"
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
-      <p className="px-0.5 pt-1.5 text-fg-3">
-        {selection
-          ? 'Adds inside the selected element, at the end.'
-          : 'Select an element to insert into.'}
-      </p>
+    <div className="relative">
+      <button
+        type="button"
+        aria-label="Insert"
+        aria-expanded={open}
+        title={
+          selection ? 'Insert inside the selected element' : 'Select an element to insert into'
+        }
+        onClick={() => setOpen(!open)}
+        className="grid size-6 place-items-center rounded-control text-fg-2 hover:bg-control hover:text-fg"
+      >
+        <Plus size={13} />
+      </button>
+      {open && (
+        <div
+          role="group"
+          aria-label="Insert"
+          className="absolute top-7 right-0 z-10 flex w-44 flex-col gap-0.5 rounded-card border border-line bg-panel p-1 shadow-2xl shadow-black/60"
+        >
+          {INSERTS.map((item) => (
+            <button
+              key={item.label}
+              type="button"
+              disabled={!selection}
+              onClick={() => {
+                setOpen(false);
+                void run({ kind: 'insert', node: item.node });
+              }}
+              className="flex h-7 items-center rounded-control px-2 text-left text-fg-2 enabled:hover:bg-control enabled:hover:text-fg disabled:opacity-40"
+            >
+              {item.label}
+            </button>
+          ))}
+          <p className="px-2 pt-1 pb-1 text-fg-3">
+            {selection ? 'Adds inside the selection, at the end.' : 'Select an element first.'}
+          </p>
+        </div>
+      )}
     </div>
   );
 }
@@ -101,7 +101,7 @@ function Pages() {
   const route = useStudio((s) => s.route);
   const openRoute = useStudio((s) => s.openRoute);
   return (
-    <ul className="flex flex-col gap-0.5">
+    <ul className="flex flex-col px-2">
       {routes.map((r) => (
         <li key={r.path}>
           <button
@@ -109,12 +109,11 @@ function Pages() {
             onClick={() => void openRoute(r.path)}
             title={r.file}
             className={cx(
-              'flex h-8 w-full items-center gap-2 rounded-control px-2 text-left',
-              r.path === route ? 'bg-accent-soft text-fg' : 'text-fg-2 hover:bg-control',
+              'flex h-8 w-full items-center rounded-control px-2 text-left',
+              r.path === route ? 'bg-selected text-fg' : 'text-fg-2 hover:bg-control hover:text-fg',
             )}
           >
-            <File size={13} className="shrink-0" />
-            <span className="truncate font-mono text-[11px]">{r.path}</span>
+            <span className="truncate">{r.path}</span>
           </button>
         </li>
       ))}
@@ -125,13 +124,13 @@ function Pages() {
 /** One group per source file: the route's layouts, its page, then files reached by clicking. */
 function Layers() {
   const files = useStudio((s) => s.files);
-  if (files.length === 0) return <p className="px-2 py-3 text-fg-3">Loading…</p>;
+  if (files.length === 0) return <p className="px-3.5 py-2 text-fg-3">Loading…</p>;
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-2 px-2">
       {files.map((file) => (
         <section key={file.fileId}>
-          <h3 className="truncate px-2 pb-1 font-mono text-[11px] text-fg-3" title={file.file}>
-            {file.file}
+          <h3 className="flex h-8 items-center truncate px-2 text-fg" title={file.file}>
+            {file.file.split('/').at(-1)}
           </h3>
           {file.syntaxError ? (
             <p className="flex gap-1.5 px-2 py-1 text-warn">
@@ -141,7 +140,7 @@ function Layers() {
           ) : (
             file.components.flatMap((component) =>
               component.roots.map((root) => (
-                <LayerRow key={root.id} node={root} parent={null} depth={0} />
+                <LayerRow key={root.id} node={root} parent={null} depth={1} />
               )),
             )
           )}
@@ -149,6 +148,24 @@ function Layers() {
       ))}
     </div>
   );
+}
+
+/** `<Card />` for a component, `h1  Launch faster` for an element with text. */
+function layerLabel(node: OutlineNode): ReactNode {
+  if (node.kind === 'fragment') return '<>';
+  if (node.kind === 'component') return `<${node.name} />`;
+  return (
+    <>
+      {node.name.replace(/^motion\./, '')}
+      {node.text && <span className="ml-2.5">{node.text}</span>}
+    </>
+  );
+}
+
+/** How many times a `.map()` item renders on the page, read from the frame. */
+function renderedCount(id: string): number {
+  const frame = document.querySelector<HTMLIFrameElement>('iframe[data-frame]');
+  return frame?.contentDocument?.querySelectorAll(`[data-os="${id}"]`).length ?? 0;
 }
 
 type DropZone = 'before' | 'after' | 'inside';
@@ -171,10 +188,9 @@ function LayerRow({
 }) {
   const selected = useStudio((s) => s.selection?.id === node.id);
   const hovered = useStudio((s) => s.hoverId === node.id);
-  const [open, setOpen] = useState(true);
   const [zone, setZone] = useState<DropZone | null>(null);
-  const Chevron = open ? ChevronDown : ChevronRight;
   const movable = node.editability.structure;
+  const copies = node.editability.reason === 'map' ? renderedCount(node.id) : 0;
   const locked = !movable && node.kind !== 'fragment';
 
   /** Where a drop on this row would land, or `null` if it is not allowed. */
@@ -236,15 +252,15 @@ function LayerRow({
         onPointerEnter={() => useStudio.getState().setHover(node.id)}
         onPointerLeave={() => useStudio.getState().setHover(null)}
         className={cx(
-          'relative flex h-7 items-center rounded-control pr-2',
+          'relative flex h-8 items-center rounded-control pr-2',
           selected
-            ? 'bg-accent text-white'
+            ? 'bg-selected text-fg'
             : hovered
               ? 'bg-control text-fg'
               : 'text-fg-2 hover:bg-control hover:text-fg',
-          zone === 'inside' && 'ring-2 ring-inset ring-accent',
+          zone === 'inside' && 'ring-1 ring-accent ring-inset',
         )}
-        style={{ paddingLeft: 4 + depth * 14 }}
+        style={{ paddingLeft: 8 + depth * 14 }}
       >
         {(zone === 'before' || zone === 'after') && (
           <span
@@ -258,31 +274,22 @@ function LayerRow({
         )}
         <button
           type="button"
-          aria-label={open ? 'Collapse' : 'Expand'}
-          onClick={() => setOpen(!open)}
-          className={cx(
-            'grid size-5 shrink-0 place-items-center',
-            !node.children.length && 'invisible',
-          )}
-        >
-          <Chevron size={12} />
-        </button>
-        <button
-          type="button"
+          data-layer={node.name}
           onClick={() => void useStudio.getState().select(node.id)}
           className="flex h-full min-w-0 flex-1 items-center text-left"
         >
-          <span className="truncate font-medium">{node.name || 'Fragment'}</span>
+          <span className="truncate whitespace-pre">{layerLabel(node)}</span>
+          {copies > 1 && <span className="ml-1.5 shrink-0">× {copies}</span>}
         </button>
         {locked && (
           <Lock
             size={11}
-            className="ml-1.5 shrink-0 opacity-70"
+            className="ml-1.5 shrink-0 text-fg-3"
             aria-label="Cannot be removed or moved"
           />
         )}
       </div>
-      {open && node.children.length > 0 && (
+      {node.children.length > 0 && (
         <div role="group">
           {node.children.map((child) => (
             <LayerRow key={child.id} node={child} parent={node} depth={depth + 1} />

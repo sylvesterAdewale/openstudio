@@ -47,3 +47,6 @@ Thumbs.db
 .tmp-check/
 test-results/
 playwright-report/
+
+# Design reference, private
+/open Studio mockup.png

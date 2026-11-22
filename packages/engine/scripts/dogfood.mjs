@@ -58,16 +58,21 @@ try {
   };
   /** Selects the last Layers row with this name: the element most recently added. */
   const select = async (name) => {
-    const rows = page.getByRole('treeitem').getByRole('button', { name, exact: true });
+    const rows = page.locator(`[data-layer="${name}"]`);
     await rows.last().click();
     await page.getByRole('heading', { name, exact: true }).waitFor();
   };
   const insert = (kind) =>
     act(`insert ${kind}`, () =>
       page
-        .getByRole('group', { name: 'Insert' })
-        .getByRole('button', { name: kind, exact: true })
-        .click(),
+        .getByRole('button', { name: 'Insert', exact: true })
+        .click()
+        .then(() =>
+          page
+            .getByRole('group', { name: 'Insert' })
+            .getByRole('button', { name: kind, exact: true })
+            .click(),
+        ),
     );
   const classes = (list) =>
     act(`classes ${list}`, async () => {
@@ -102,10 +107,12 @@ try {
   await page.getByRole('button', { name: 'New page' }).click();
   await page.getByLabel('New page path').fill('/landing');
   await page.getByLabel('New page path').press('Enter');
-  const desktop = page.frameLocator('iframe[title="Desktop preview"]');
+  const desktop = page.frameLocator('iframe[data-frame]');
   await desktop.getByRole('heading', { name: 'Landing' }).waitFor({ timeout: 90000 });
+  // Classes, text and structure are edited on the Design tab.
+  await page.getByRole('tab', { name: 'Design', exact: true }).click();
   // Phone is the base breakpoint: everything typed here is unprefixed.
-  await page.getByRole('button', { name: 'Phone · 390' }).click();
+  await page.getByRole('radio', { name: 'Phone', exact: true }).click();
 
   console.log('Building the page in the studio…');
   // The starter page centres one heading. Turn it into a plain column and drop the heading.
@@ -122,9 +129,9 @@ try {
   });
   await add('section', 'Heading', 'h2', { txt: 'Ship polished pages without leaving your repo' });
   await style('Font size', '4xl');
-  await page.getByRole('button', { name: 'Desktop · 1440' }).click();
+  await page.getByRole('radio', { name: 'Desktop', exact: true }).click();
   await style('Font size', '6xl'); // larger from lg up
-  await page.getByRole('button', { name: 'Phone · 390' }).click();
+  await page.getByRole('radio', { name: 'Phone', exact: true }).click();
   await add('section', 'Text', 'p', {
     cls: 'max-w-xl text-lg text-zinc-500',
     txt: 'Design and animate on the real app. Every change is a clean diff.',
@@ -192,7 +199,7 @@ try {
   check('no OpenStudio imports or attributes in the source', !/@openstudio|data-os/.test(code));
   check('no uncaught errors in the studio', errors.length === 0, errors.join('; '));
 
-  await page.getByRole('button', { name: 'Desktop · 1440' }).click();
+  await page.getByRole('radio', { name: 'Desktop', exact: true }).click();
   await page.locator('[data-canvas]').click({ position: { x: 5, y: 5 } });
   await desktop.getByText('Built with OpenStudio').waitFor({ timeout: 30000 });
   const rendered = await desktop.locator('section').count();

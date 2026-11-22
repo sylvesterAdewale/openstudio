@@ -123,7 +123,7 @@ function NewPage() {
       <button
         type="button"
         onClick={() => setPath('')}
-        className="flex h-8 items-center gap-1.5 rounded-control bg-accent px-3 font-semibold text-white"
+        className="flex h-8 items-center gap-1.5 rounded-control bg-accent px-3 font-semibold text-on-accent"
       >
         <Plus size={14} strokeWidth={2.5} />
         New page
@@ -147,7 +147,10 @@ function NewPage() {
         onKeyDown={(e) => e.key === 'Escape' && setPath(null)}
         className="h-8 w-48 select-text rounded-control bg-control px-2.5 font-mono text-fg outline-none placeholder:text-fg-3 focus:outline focus:outline-accent"
       />
-      <button type="submit" className="h-8 rounded-control bg-accent px-3 font-semibold text-white">
+      <button
+        type="submit"
+        className="h-8 rounded-control bg-accent px-3 font-semibold text-on-accent"
+      >
         Create
       </button>
     </form>

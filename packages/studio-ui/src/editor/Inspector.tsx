@@ -3,7 +3,15 @@ import { Lock, X } from 'lucide-react';
 import type { SourceExcerpt } from '@openstudio/engine';
 import { useEffect, useState } from 'react';
 import { api } from '../engine.js';
-import { effectKey, FRAME_PREFIX, FRAME_WIDTH, locate, useStudio, type Located } from '../store.js';
+import {
+  effectKey,
+  FRAME_PREFIX,
+  FRAME_WIDTH,
+  locate,
+  useStudio,
+  type InspectorTab,
+  type Located,
+} from '../store.js';
 import { cx, Section } from '../ui.js';
 import { EffectsSection } from './Effects.js';
 import { planAdd } from '@openstudio/tailwind';
@@ -20,23 +28,67 @@ const LOCK_COPY: Record<LockReason, string> = {
   'syntax-error': 'This file has a syntax error. Fix it in your editor to continue.',
 };
 
+const TABS: { id: InspectorTab; label: string }[] = [
+  { id: 'design', label: 'Design' },
+  { id: 'animate', label: 'Animate' },
+  { id: 'code', label: 'Code' },
+];
+
 export function Inspector() {
   const selection = useStudio((s) => s.selection);
   const files = useStudio((s) => s.files);
+  const tab = useStudio((s) => s.inspectorTab);
+  const setTab = useStudio((s) => s.setInspectorTab);
   const found = selection ? locate(files, selection.id) : undefined;
 
   return (
-    <aside className="min-h-0 overflow-y-auto border-l border-line">
-      {selection && found ? (
-        <NodeInspector key={effectKey(selection)} found={found} stableKey={effectKey(selection)} />
-      ) : (
-        <div className="flex h-full flex-col items-center justify-center gap-1 px-8 text-center">
-          <p className="font-semibold">Nothing selected</p>
-          <p className="text-fg-3">
-            Click an element on the canvas or in Layers to see its properties.
-          </p>
+    <aside className="flex min-h-0 flex-col rounded-card bg-panel">
+      <div className="flex h-11 shrink-0 items-center gap-5 px-3.5">
+        <div role="tablist" aria-label="Inspector" className="flex h-full items-center gap-5">
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              role="tab"
+              type="button"
+              aria-selected={tab === t.id}
+              onClick={() => setTab(t.id)}
+              className={cx(
+                'relative h-full transition-colors',
+                tab === t.id ? 'text-fg' : 'text-fg-2 hover:text-fg',
+              )}
+            >
+              {t.label}
+              {tab === t.id && (
+                <span className="absolute inset-x-0 bottom-2 h-px bg-accent" aria-hidden="true" />
+              )}
+            </button>
+          ))}
         </div>
-      )}
+        {found && (
+          <h2
+            className="ml-auto min-w-0 truncate text-fg-3"
+            title={`${found.node.name || 'Fragment'} · ${found.file.file}`}
+          >
+            {found.node.name || 'Fragment'}
+          </h2>
+        )}
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto pb-3">
+        {selection && found ? (
+          <NodeInspector
+            key={effectKey(selection)}
+            found={found}
+            stableKey={effectKey(selection)}
+          />
+        ) : (
+          <div className="flex h-full flex-col items-center justify-center gap-1 px-8 text-center">
+            <p className="text-fg">Nothing selected</p>
+            <p className="text-fg-3">
+              Click an element on the canvas or in Layers to see its properties.
+            </p>
+          </div>
+        )}
+      </div>
     </aside>
   );
 }
@@ -44,50 +96,44 @@ export function Inspector() {
 function NodeInspector({ found, stableKey }: { found: Located; stableKey: string }) {
   const { node, file } = found;
   const run = useStudio((s) => s.run);
+  const tab = useStudio((s) => s.inspectorTab);
   const { editability } = node;
+
+  if (tab === 'animate') {
+    return node.animationLocked ? (
+      <Section title="Effects">
+        <p className="text-fg-3">
+          This element has hand-written animation code. OpenStudio will not rewrite it; edit it in
+          your code editor.
+        </p>
+      </Section>
+    ) : (
+      <EffectsSection
+        nodeId={stableKey}
+        inStagger={node.inStagger}
+        component={node.kind === 'component' && !node.name.startsWith('motion.')}
+        {...(found.parent ? { parentId: found.parent.id } : {})}
+      />
+    );
+  }
+
+  if (tab === 'code') {
+    return <CodeSection id={node.id} version={file.contentHash} />;
+  }
 
   return (
     <>
-      <header className="border-b border-line px-4 py-3">
-        <div className="flex min-w-0 items-baseline gap-2">
-          <h2 className="truncate font-semibold">{node.name || 'Fragment'}</h2>
-          <span className="shrink-0 text-fg-3">{node.kind}</span>
-        </div>
-        <p className="mt-0.5 truncate font-mono text-[11px] text-fg-3" title={file.file}>
-          {file.file}
-        </p>
-      </header>
-
       {editability.reason && (
-        <div className="flex gap-2 border-b border-line bg-warn/[0.07] px-4 py-3 text-fg-2">
+        <div className="mx-3.5 mb-1 flex gap-2 rounded-control bg-warn/[0.07] px-3 py-2.5 text-fg-2">
           <Lock size={12} className="mt-0.5 shrink-0 text-warn" />
           <p>{LOCK_COPY[editability.reason]}</p>
         </div>
-      )}
-
-      {/* Animation is what OpenStudio is for, so Effects comes first (decided 2026-11-19). */}
-      {node.animationLocked ? (
-        <Section title="Effects">
-          <p className="text-fg-3">
-            This element has hand-written animation code. OpenStudio will not rewrite it; edit it in
-            your code editor.
-          </p>
-        </Section>
-      ) : (
-        <EffectsSection
-          nodeId={stableKey}
-          inStagger={node.inStagger}
-          component={node.kind === 'component' && !node.name.startsWith('motion.')}
-          {...(found.parent ? { parentId: found.parent.id } : {})}
-        />
       )}
 
       {editability.text && <TextSection />}
 
       {node.classes !== null && editability.classes && <StyleSections found={found} />}
       <ClassesSection found={found} />
-
-      <CodeSection id={node.id} version={file.contentHash} />
 
       {editability.structure && (
         <Section title="Element">

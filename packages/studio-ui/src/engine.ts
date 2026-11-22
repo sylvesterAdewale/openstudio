@@ -1,5 +1,5 @@
 import type { ClientMessage, Preset, Route, ServerMessage } from '@openstudio/core';
-import type { OutlineFile, SourceExcerpt } from '@openstudio/engine';
+import type { GitStatus, OutlineFile, SourceExcerpt } from '@openstudio/engine';
 import type { InstanceIndex } from '@openstudio/next';
 
 /** The studio's link to the engine: read-only queries over HTTP, edits over a WebSocket. */
@@ -23,9 +23,11 @@ export const api = {
   instances: () => get<InstanceIndex>('instances'),
   source: (id: string) => get<SourceExcerpt>('source', { id }),
   presets: () => get<{ presets: Preset[]; problems: string[] }>('presets'),
+  project: () => get<{ name: string }>('project'),
+  git: () => get<GitStatus>('git'),
 };
 
-export type Reply = Extract<ServerMessage, { type: 'applied' | 'rejected' }>;
+export type Reply = Extract<ServerMessage, { type: 'applied' | 'rejected' | 'committed' }>;
 export type FileChanged = Extract<ServerMessage, { type: 'fileChanged' }>;
 type Request = ClientMessage extends infer M
   ? M extends { id: string }

@@ -21,6 +21,13 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
     name: z.string().trim().min(1).max(40),
     animation: AnimationSchema,
   }),
+  z.object({
+    /** Commits exactly these files (repository-relative) with this message. Never pushes. */
+    type: z.literal('commit'),
+    id: z.string().min(1),
+    message: z.string().trim().min(1).max(2000),
+    files: z.array(z.string().min(1)).min(1),
+  }),
 ]);
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;
 
@@ -48,6 +55,7 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
     fileId: z.string(),
     contentHash: z.string(),
   }),
+  z.object({ type: z.literal('committed'), id: z.string(), hash: z.string() }),
   /** `openstudio/presets.ts` changed; fetch the presets again. */
   z.object({ type: z.literal('presetsChanged') }),
 ]);

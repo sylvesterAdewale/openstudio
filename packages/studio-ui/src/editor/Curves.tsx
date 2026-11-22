@@ -78,7 +78,7 @@ export function BezierGraph({
     <svg
       ref={svg}
       viewBox={`0 0 ${W} ${H}`}
-      className="w-full touch-none overflow-visible rounded-control bg-panel"
+      className="w-full touch-none overflow-visible rounded-control border border-line bg-panel"
       role="img"
       aria-label="Easing curve"
     >
@@ -100,7 +100,7 @@ export function BezierGraph({
           cx={px(curve[h * 2]!)}
           cy={py(curve[h * 2 + 1]!)}
           r={6}
-          fill="var(--color-fg)"
+          fill="var(--color-accent)"
           stroke="var(--color-panel)"
           strokeWidth={2}
           className="cursor-grab active:cursor-grabbing"
@@ -123,7 +123,7 @@ export function SampledEaseGraph({ name }: { name: 'anticipate' }) {
   return (
     <svg
       viewBox={`0 0 ${W} ${H}`}
-      className="w-full rounded-control bg-panel"
+      className="w-full rounded-control border border-line bg-panel"
       role="img"
       aria-label="Easing curve"
     >
@@ -152,7 +152,7 @@ export function SpringGraph({ duration, bounce }: { duration: number; bounce: nu
     <div className="flex flex-col gap-1">
       <svg
         viewBox={`0 0 ${W} ${H}`}
-        className="w-full rounded-control bg-panel"
+        className="w-full rounded-control border border-line bg-panel"
         role="img"
         aria-label="Spring curve"
       >

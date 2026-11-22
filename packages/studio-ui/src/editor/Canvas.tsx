@@ -1,31 +1,67 @@
-import { ChevronRight } from 'lucide-react';
+import { BUILT_IN_PRESETS } from '@openstudio/core';
 import { useEffect, useRef, useState } from 'react';
-import { fit, frameToScreen, zoomAt, type Box, type Point } from '../canvas/coords.js';
+import { frameToScreen, zoomAt, type Box, type Point } from '../canvas/coords.js';
 import { computeDrop, draggableAt, type Drop, type DropMemory } from '../canvas/drag.js';
 import { ensureMotion } from '../canvas/preview.js';
 import { locate, useStudio, type Breakpoint } from '../store.js';
 import { cx } from '../ui.js';
 
-/** Frames sit side by side in world space. Widths will come from the Tailwind config (1.23). */
-const GAP = 120;
+/**
+ * One frame at a time, chosen in the top bar (decided 2026-11-21). Widths will come from
+ * the Tailwind config (1.23).
+ */
 export const FRAMES: { id: Breakpoint; label: string; width: number; x: number }[] = [
   { id: 'desktop', label: 'Desktop', width: 1440, x: 0 },
-  { id: 'tablet', label: 'Tablet', width: 768, x: 1440 + GAP },
-  { id: 'phone', label: 'Phone', width: 390, x: 1440 + GAP + 768 + GAP },
+  { id: 'tablet', label: 'Tablet', width: 768, x: 0 },
+  { id: 'phone', label: 'Phone', width: 390, x: 0 },
 ];
-const WORLD_WIDTH = 1440 + GAP + 768 + GAP + 390;
-const LABEL_HEIGHT = 28;
+const LABEL_HEIGHT = 0;
+/** Room around the frame inside the canvas panel. */
+const PAD = 36;
 
 type Outline = Box & { key: string; kind: 'hover' | 'selected'; label?: string };
 
+/** Fits the frame to the canvas width, never larger than 1:1, centred, at the top. */
+function fitFrame(width: number, canvas: DOMRect) {
+  const zoom = Math.min(1, (canvas.width - PAD * 2) / width);
+  return { zoom, pan: { x: (canvas.width - width * zoom) / 2, y: PAD } };
+}
+
+/** "h1 · Fade up · 0.6s": the element, its effect and how long it runs. */
+function selectionLabel(id: string): string | undefined {
+  const node = locate(useStudio.getState().files, id)?.node;
+  if (!node) return undefined;
+  const name = node.name.replace(/^motion\./, '') || 'Fragment';
+  const effect = node.effects.find((e) => e.trigger !== 'hover' && e.trigger !== 'press');
+  if (!effect) return name;
+  const preset = [...BUILT_IN_PRESETS, ...useStudio.getState().userPresets].find(
+    (p) =>
+      JSON.stringify([p.animation.from, p.animation.to]) ===
+      JSON.stringify([effect.from, effect.to]),
+  );
+  const what = preset?.name ?? TRIGGER_NAME[effect.trigger];
+  return effect.transition
+    ? `${name} · ${what} · ${effect.transition.duration}s`
+    : `${name} · ${what}`;
+}
+const TRIGGER_NAME = {
+  appear: 'Appear',
+  inView: 'In view',
+  loop: 'Loop',
+  scroll: 'Scroll',
+  hover: 'Hover',
+  press: 'Press',
+} as const;
+
 /**
- * The canvas: the running app in one same-origin iframe per breakpoint, panned and zoomed
- * as a whole, with hover and selection boxes drawn in a layer above the frames.
+ * The canvas: the running app in a same-origin iframe at the active breakpoint's width,
+ * with hover and selection boxes drawn in a layer above it.
  */
 export function Canvas() {
   const route = useStudio((s) => s.route);
   const view = useStudio((s) => s.view);
   const breakpoint = useStudio((s) => s.breakpoint);
+  const active = FRAMES.find((f) => f.id === breakpoint)!;
   const container = useRef<HTMLDivElement>(null);
   const frames = useRef(new Map<Breakpoint, HTMLIFrameElement>());
   const [heights, setHeights] = useState<Record<string, number>>({});
@@ -48,11 +84,21 @@ export function Canvas() {
     }
   }).current;
 
+  // Fit the frame whenever the breakpoint or the panel's size changes.
   useEffect(() => {
     const el = container.current;
     if (!el) return;
-    const rect = el.getBoundingClientRect();
-    useStudio.getState().setView(fit({ x: 0, y: 0, width: WORLD_WIDTH, height: 900 }, rect));
+    const refit = () =>
+      useStudio.getState().setView(fitFrame(active.width, el.getBoundingClientRect()));
+    refit();
+    const observer = new ResizeObserver(refit);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [active.width]);
+
+  useEffect(() => {
+    const el = container.current;
+    if (!el) return;
     const handler = (event: WheelEvent) => {
       const box = el.getBoundingClientRect();
       onWheel(event, { x: event.clientX - box.left, y: event.clientY - box.top });
@@ -85,8 +131,10 @@ export function Canvas() {
 
       const next: Outline[] = [];
       const add = (id: string, kind: Outline['kind']) => {
-        const name = kind === 'selected' ? locate(files, id)?.node.name : undefined;
-        for (const frame of FRAMES) {
+        const name = kind === 'selected' && locate(files, id) ? selectionLabel(id) : undefined;
+        // Only the frame on show is outlined.
+        const shown = useStudio.getState().breakpoint;
+        for (const frame of FRAMES.filter((f) => f.id === shown)) {
           const doc = frames.current.get(frame.id)?.contentDocument;
           if (!doc) continue;
           // A list item or a component used twice renders several elements with one ID:
@@ -271,35 +319,24 @@ export function Canvas() {
     <div
       ref={container}
       data-canvas
-      className="relative min-h-0 min-w-0 overflow-hidden bg-canvas"
+      className="relative min-h-0 min-w-0 overflow-hidden rounded-card bg-canvas"
       onClick={() => void useStudio.getState().select(null)}
     >
       <div
-        className="absolute left-0 top-0 origin-top-left"
+        className="absolute top-0 left-0 origin-top-left"
         style={{ transform: `translate(${view.pan.x}px, ${view.pan.y}px) scale(${view.zoom})` }}
       >
-        {FRAMES.map((frame) => (
-          <div
-            key={frame.id}
-            className="absolute top-0"
-            style={{ left: frame.x, width: frame.width }}
-          >
+        {/* All three stay loaded and only the active one shows: switching is instant, and
+            no page is torn down while it is still starting. */}
+        {route !== null &&
+          FRAMES.map((frame) => (
             <div
-              // Counter-scaled so the label stays the same size at any zoom.
-              className="flex origin-bottom-left items-end gap-2 whitespace-nowrap font-medium"
-              style={{
-                height: LABEL_HEIGHT,
-                transform: `scale(${1 / view.zoom})`,
-                paddingBottom: 6,
-              }}
+              key={frame.id}
+              className={cx('overflow-hidden rounded-[6px]', frame.id !== active.id && 'hidden')}
+              style={{ width: frame.width }}
             >
-              <span className={breakpoint === frame.id ? 'text-accent' : 'text-fg-3'}>
-                {frame.label}
-              </span>
-              <span className="tabular-nums text-fg-3">{frame.width}</span>
-            </div>
-            {route !== null && (
               <iframe
+                {...(frame.id === active.id ? { 'data-frame': frame.id } : {})}
                 title={`${frame.label} preview`}
                 src={route}
                 ref={(el) => {
@@ -307,26 +344,38 @@ export function Canvas() {
                   else frames.current.delete(frame.id);
                 }}
                 onLoad={(e) => attach(frame, e.currentTarget)}
-                className="block border-0 bg-white shadow-2xl shadow-black/40"
+                className="block border-0 bg-white"
                 style={{ width: frame.width, height: heights[frame.id] ?? 900 }}
               />
-            )}
-          </div>
-        ))}
+            </div>
+          ))}
       </div>
 
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
         {outlines.map((o) => (
           <div
             key={o.key}
+            data-outline={o.kind}
             className={cx(
               'absolute',
-              o.kind === 'selected' ? 'border-2 border-accent' : 'border border-accent/70',
+              o.kind === 'selected' ? 'border border-accent-light' : 'border border-accent/60',
             )}
             style={{ left: o.x, top: o.y, width: o.width, height: o.height }}
           >
+            {o.kind === 'selected' &&
+              [
+                '-top-[3.5px] -left-[3.5px]',
+                '-top-[3.5px] -right-[3.5px]',
+                '-bottom-[3.5px] -left-[3.5px]',
+                '-bottom-[3.5px] -right-[3.5px]',
+              ].map((corner) => (
+                <span
+                  key={corner}
+                  className={cx('absolute size-1.5 border border-accent-light bg-panel', corner)}
+                />
+              ))}
             {o.label && (
-              <span className="absolute -top-5 left-[-2px] rounded-t-[4px] bg-accent px-1.5 text-[11px] font-medium leading-5 text-white">
+              <span className="absolute -top-6 -left-px rounded-[3px] bg-accent px-1.5 text-[11px] leading-5 whitespace-nowrap text-on-accent">
                 {o.label}
               </span>
             )}
@@ -349,47 +398,8 @@ export function Canvas() {
             />
           );
         })()}
-      <Breadcrumbs />
       <Notice />
     </div>
-  );
-}
-
-function Breadcrumbs() {
-  const selection = useStudio((s) => s.selection);
-  const files = useStudio((s) => s.files);
-  if (!selection) return null;
-  const path: { id: string; name: string }[] = [];
-  for (let id: string | undefined = selection.id; id;) {
-    const found = locate(files, id);
-    if (!found) break;
-    path.unshift({ id, name: found.node.name || 'Fragment' });
-    id = found.parent?.id;
-  }
-  if (path.length === 0) return null;
-
-  return (
-    <nav
-      aria-label="Selection path"
-      onClick={(e) => e.stopPropagation()}
-      className="absolute bottom-3 left-3 flex h-8 max-w-[calc(100%-24px)] items-center gap-0.5 overflow-hidden rounded-control bg-panel/95 px-1.5 shadow-lg ring-1 ring-line"
-    >
-      {path.map((node, i) => (
-        <span key={node.id} className="flex shrink-0 items-center gap-0.5">
-          {i > 0 && <ChevronRight size={11} className="text-fg-3" />}
-          <button
-            type="button"
-            onClick={() => void useStudio.getState().select(node.id)}
-            className={cx(
-              'h-6 rounded-[6px] px-1.5 font-medium hover:bg-control',
-              i === path.length - 1 ? 'text-fg' : 'text-fg-2',
-            )}
-          >
-            {node.name}
-          </button>
-        </span>
-      ))}
-    </nav>
   );
 }
 
@@ -399,7 +409,7 @@ function Notice() {
   return (
     <div
       role="status"
-      className="absolute bottom-3 left-1/2 max-w-[60%] -translate-x-1/2 rounded-control bg-panel px-3 py-2 font-medium shadow-lg ring-1 ring-warn/40"
+      className="absolute bottom-3 left-1/2 max-w-[70%] -translate-x-1/2 rounded-control border border-line bg-panel px-3 py-2 shadow-2xl shadow-black/60"
     >
       {notice}
     </div>

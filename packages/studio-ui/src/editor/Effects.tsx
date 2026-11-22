@@ -10,8 +10,9 @@ import {
   type Trigger,
 } from '@openstudio/core';
 import { Layers, Play, Plus, X } from 'lucide-react';
-import { useState } from 'react';
-import { availableTriggers, selectedEffects, useStudio } from '../store.js';
+import { useEffect, useState, type ReactNode } from 'react';
+import { api } from '../engine.js';
+import { availableTriggers, locate, selectedEffects, useStudio } from '../store.js';
 import { BezierGraph, SampledEaseGraph, SpringGraph } from './Curves.js';
 import { cx, IconButton, NumberField, Row, Section, Segmented } from '../ui.js';
 
@@ -42,7 +43,9 @@ export function EffectsSection({
   const select = useStudio((s) => s.select);
   const [picking, setPicking] = useState(false);
   const [layering, setLayering] = useState<Trigger | null>(null);
-  const [openIndex, setOpenIndex] = useState<number | null>(effects.length > 0 ? 0 : null);
+  const [openIndex, setOpenIndex] = useState(0);
+  // The effect shown: the one picked, or the last one when that is gone.
+  const active = Math.min(openIndex, effects.length - 1);
   const direct = component
     ? []
     : availableTriggers(effects, TRIGGERS).filter(
@@ -122,7 +125,7 @@ export function EffectsSection({
                 addEffect(nodeId, layering, true);
                 setLayering(null);
               }}
-              className="h-7 rounded-control bg-accent px-2 font-medium text-white"
+              className="h-7 rounded-control bg-accent px-2 font-medium text-on-accent"
             >
               Wrap and add {TRIGGER_LABEL[layering]}
             </button>
@@ -162,36 +165,143 @@ export function EffectsSection({
         </button>
       )}
 
-      {effects.map((effect, i) => (
-        <EffectCard
-          key={`${effect.trigger}-${i}`}
+      {effects.length > 1 && (
+        <div role="tablist" aria-label="Effects on this element" className="flex flex-wrap gap-1">
+          {effects.map((effect, i) => (
+            <button
+              key={`${effect.trigger}-${i}`}
+              role="tab"
+              type="button"
+              aria-selected={active === i}
+              onClick={() => setOpenIndex(i)}
+              className={chip(active === i)}
+            >
+              {TRIGGER_LABEL[effect.trigger]}
+            </button>
+          ))}
+        </div>
+      )}
+      {effects[active] && (
+        <EffectEditor
+          key={`${effects[active]!.trigger}-${active}`}
           nodeId={nodeId}
-          index={i}
-          effect={effect}
-          open={openIndex === i}
-          onToggle={() => setOpenIndex(openIndex === i ? null : i)}
+          index={active}
+          effect={effects[active]!}
         />
-      ))}
+      )}
     </Section>
   );
 }
 
-function EffectCard({
+/** Preset chips and tabs: lime when chosen, outlined otherwise (design mockup). */
+const chip = (on: boolean) =>
+  cx(
+    'h-7 rounded-control px-2.5 transition-colors',
+    on
+      ? 'bg-accent text-on-accent'
+      : 'border border-line bg-control text-fg-2 hover:bg-control-hover hover:text-fg',
+  );
+
+/** A small uppercase heading inside a section. */
+function SubHead({ children, action }: { children: string; action?: ReactNode }) {
+  return (
+    <div className="mt-2 flex h-6 items-center justify-between">
+      <h4 className="text-[11px] tracking-[0.08em] text-fg-2 uppercase">{children}</h4>
+      {action}
+    </div>
+  );
+}
+
+/** One filled row: the name on the left, its value on the right (design mockup). */
+function PropRow({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex h-8 items-center justify-between gap-3 rounded-control bg-control px-2.5">
+      <span className="shrink-0 text-fg-2">{label}</span>
+      <div className="flex min-w-0 items-center justify-end gap-1 text-fg">{children}</div>
+    </div>
+  );
+}
+
+/** A number typed in place, right-aligned, inside a PropRow. */
+function InlineNumber({
+  label,
+  value,
+  onChange,
+  min,
+  max,
+  step = 0.05,
+  suffix,
+}: {
+  label: string;
+  value: number;
+  onChange(value: number): void;
+  min: number;
+  max: number;
+  step?: number;
+  suffix?: string;
+}) {
+  return (
+    <label className="flex items-center">
+      <input
+        type="number"
+        aria-label={label}
+        value={value}
+        min={min}
+        max={max}
+        step={step}
+        onChange={(e) => {
+          const next = e.target.valueAsNumber;
+          if (!Number.isNaN(next)) onChange(Math.min(max, Math.max(min, next)));
+        }}
+        className="w-16 bg-transparent text-right text-fg tabular-nums outline-none select-text"
+      />
+      {suffix && <span className="text-fg">{suffix}</span>}
+    </label>
+  );
+}
+
+/** A choice made in place, right-aligned, inside a PropRow. */
+function InlineSelect<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  options: readonly { value: T; label: string }[];
+  onChange(value: T): void;
+}) {
+  return (
+    <select
+      aria-label={label}
+      value={value}
+      onChange={(e) => onChange(e.target.value as T)}
+      className="max-w-full cursor-pointer appearance-none bg-transparent text-right text-fg outline-none"
+      style={{ textAlignLast: 'right' }}
+    >
+      {options.map((o) => (
+        <option key={o.value} value={o.value} className="bg-panel">
+          {o.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+function EffectEditor({
   nodeId,
   index,
   effect,
-  open,
-  onToggle,
 }: {
   nodeId: string;
   index: number;
   effect: Animation;
-  open: boolean;
-  onToggle(): void;
 }) {
   const removeEffect = useStudio((s) => s.removeEffect);
   const applyPreset = useStudio((s) => s.applyPreset);
   const setTransition = useStudio((s) => s.setTransition);
+  const setTrigger = useStudio((s) => s.setTrigger);
   // While a value is being edited, show it, not the one still in the file.
   const draft = useStudio((s) => s.effectDraft);
   const shown = draft?.trigger === effect.trigger ? draft.effect : effect;
@@ -208,57 +318,26 @@ function EffectCard({
     fits(p.animation.trigger, effect.trigger),
   );
   const own = new Set(userPresets.map((p) => p.id));
+  const label = TRIGGER_LABEL[effect.trigger];
 
   return (
-    <div className={cx('rounded-control', open ? 'bg-control/60 ring-1 ring-line' : 'bg-control')}>
-      <div className="flex h-7 items-center pl-2">
-        <button
-          type="button"
-          onClick={onToggle}
-          className="flex min-w-0 flex-1 items-center gap-2 text-left"
-        >
-          <span className="shrink-0 font-medium whitespace-nowrap">
-            {TRIGGER_LABEL[effect.trigger]}
-          </span>
-          <span className="truncate text-fg-3">{summary(effect)}</span>
-        </button>
-        <IconButton
-          label={`Replay ${TRIGGER_LABEL[effect.trigger]} effect`}
-          onClick={() => useStudio.getState().replayEffect(index)}
-        >
-          <Play size={11} />
-        </IconButton>
-        <IconButton
-          label={`Remove ${TRIGGER_LABEL[effect.trigger]} effect`}
-          onClick={() => removeEffect(nodeId, index)}
-        >
-          <X size={12} />
-        </IconButton>
-      </div>
-
-      {open && (
-        <div className="flex flex-col gap-2 p-2 pt-1">
-          {presets.length > 0 && (
-            <div className="flex flex-wrap gap-1">
-              {presets.map((p) => (
-                <button
-                  key={`${own.has(p.id) ? 'own' : 'built-in'}-${p.id}`}
-                  type="button"
-                  title={own.has(p.id) ? 'Your preset, from openstudio/presets.ts' : undefined}
-                  onClick={() => applyPreset(nodeId, index, p.id)}
-                  className={cx(
-                    'h-6 rounded-full px-2 font-medium',
-                    sameStates(p.animation, effect)
-                      ? 'bg-accent text-white'
-                      : 'bg-control text-fg-2 hover:bg-control-hover hover:text-fg',
-                    own.has(p.id) && !sameStates(p.animation, effect) && 'ring-1 ring-line',
-                  )}
-                >
-                  {p.name}
-                </button>
-              ))}
-            </div>
-          )}
+    <div className="flex flex-col gap-1.5">
+      {presets.length > 0 && (
+        <>
+          <SubHead>Preset</SubHead>
+          <div className="flex flex-wrap gap-1.5">
+            {presets.map((p) => (
+              <button
+                key={`${own.has(p.id) ? 'own' : 'built-in'}-${p.id}`}
+                type="button"
+                title={own.has(p.id) ? 'Your preset, from openstudio/presets.ts' : undefined}
+                onClick={() => applyPreset(nodeId, index, p.id)}
+                className={chip(sameStates(p.animation, effect))}
+              >
+                {p.name}
+              </button>
+            ))}
+          </div>
           {problems.length > 0 && (
             <p className="text-fg-3" title={problems.join('\n')}>
               {problems.length === 1
@@ -266,102 +345,165 @@ function EffectCard({
                 : `${problems.length} problems in openstudio/presets.ts`}
             </p>
           )}
-          <SavePreset index={index} />
+        </>
+      )}
 
-          {isEntrance && <StaggerEditor index={index} stagger={shown.stagger} />}
-
-          {hasStart && (
-            <StateEditor
-              title={shown.stagger ? 'Each child from' : 'From'}
-              state={shown.from ?? {}}
-              emptyText="Current style"
-              onChange={(from) => setStates(index, from, shown.to)}
+      <div className="mt-2 flex flex-col gap-1.5">
+        <PropRow label="Trigger">
+          {isEntrance ? (
+            <InlineSelect
+              label="Trigger"
+              value={effect.trigger as 'appear' | 'inView'}
+              options={[
+                { value: 'inView', label: 'In view' },
+                { value: 'appear', label: 'Appear' },
+              ]}
+              onChange={(trigger) => setTrigger(index, trigger)}
             />
+          ) : (
+            <span>{label}</span>
           )}
-          <StateEditor
-            title={shown.stagger ? 'Each child to' : hasStart ? 'To' : 'While active'}
-            state={shown.to}
-            emptyText="Nothing changes"
-            keepOne
-            onChange={(to) => setStates(index, shown.from, to)}
-          />
+          <IconButton
+            label={`Replay ${label} effect`}
+            onClick={() => useStudio.getState().replayEffect(index)}
+          >
+            <Play size={11} />
+          </IconButton>
+          <IconButton label={`Remove ${label} effect`} onClick={() => removeEffect(nodeId, index)}>
+            <X size={12} />
+          </IconButton>
+        </PropRow>
 
-          {effect.trigger !== 'scroll' && !transition && (
-            <button
-              type="button"
-              onClick={() => set({ type: 'spring', duration: 0.3, bounce: 0 })}
-              className="h-7 rounded-control bg-control px-2 text-left font-medium text-fg-2 hover:bg-control-hover hover:text-fg"
-            >
-              Uses Motion's default timing. Set timing…
-            </button>
-          )}
-          {effect.trigger !== 'scroll' && transition && (
-            <>
-              <Row label="Type">
-                <Segmented
-                  label="Transition type"
-                  value={transition.type}
-                  onChange={(type) =>
-                    set(
-                      type === 'spring'
-                        ? { type, duration: transition.duration || 0.6, bounce: 0.2 }
-                        : { type, duration: transition.duration, ease: 'easeOut' },
-                    )
-                  }
-                  options={[
-                    { value: 'spring', label: 'Spring' },
-                    { value: 'tween', label: 'Ease' },
-                  ]}
-                />
-              </Row>
-              <Row label="Time">
-                <NumberField
-                  label="Duration in seconds"
-                  value={transition.duration}
-                  min={0.05}
-                  max={10}
-                  suffix="s"
-                  onChange={(duration) => set({ ...transition, duration })}
-                />
-                <NumberField
-                  label="Delay in seconds"
-                  value={transition.delay ?? 0}
-                  min={0}
-                  max={10}
-                  suffix="s"
-                  onChange={(delay) => set({ ...transition, delay })}
-                />
-              </Row>
-              {transition.type === 'spring' ? (
-                <Row label="Bounce">
-                  <input
-                    type="range"
-                    aria-label="Bounce"
+        {effect.trigger !== 'scroll' && !transition && (
+          <button
+            type="button"
+            onClick={() => set({ type: 'spring', duration: 0.3, bounce: 0 })}
+            className="flex h-8 items-center rounded-control bg-control px-2.5 text-left text-fg-2 hover:bg-control-hover hover:text-fg"
+          >
+            Uses Motion&apos;s default timing. Set timing…
+          </button>
+        )}
+        {effect.trigger !== 'scroll' && transition && (
+          <>
+            <PropRow label="Type">
+              <InlineSelect
+                label="Transition type"
+                value={transition.type}
+                options={[
+                  { value: 'tween', label: 'Ease' },
+                  { value: 'spring', label: 'Spring' },
+                ]}
+                onChange={(type) =>
+                  set(
+                    type === 'spring'
+                      ? { type, duration: transition.duration || 0.6, bounce: 0.2 }
+                      : { type, duration: transition.duration, ease: 'easeOut' },
+                  )
+                }
+              />
+            </PropRow>
+            <PropRow label="Duration">
+              <InlineNumber
+                label="Duration in seconds"
+                value={transition.duration}
+                min={0.05}
+                max={10}
+                suffix="s"
+                onChange={(duration) => set({ ...transition, duration })}
+              />
+            </PropRow>
+            <PropRow label="Delay">
+              <InlineNumber
+                label="Delay in seconds"
+                value={transition.delay ?? 0}
+                min={0}
+                max={10}
+                suffix="s"
+                onChange={(delay) => set({ ...transition, delay })}
+              />
+            </PropRow>
+            {transition.type === 'spring' ? (
+              <>
+                <PropRow label="Bounce">
+                  <InlineNumber
+                    label="Bounce"
+                    value={transition.bounce}
                     min={0}
                     max={1}
-                    step={0.05}
-                    value={transition.bounce}
-                    onChange={(e) => set({ ...transition, bounce: e.target.valueAsNumber })}
-                    className="h-7 min-w-0 flex-1 accent-(--color-accent)"
+                    onChange={(bounce) => set({ ...transition, bounce })}
                   />
-                  <span className="w-8 self-center text-right tabular-nums text-fg-2">
-                    {transition.bounce.toFixed(2)}
-                  </span>
-                </Row>
-              ) : null}
-              {transition.type === 'spring' ? (
+                </PropRow>
                 <SpringGraph duration={transition.duration} bounce={transition.bounce} />
-              ) : (
-                <EaseEditor
-                  ease={transition.ease}
-                  onChange={(ease) => set({ ...transition, ease })}
-                />
-              )}
-            </>
-          )}
-        </div>
+              </>
+            ) : (
+              <EaseEditor
+                ease={transition.ease}
+                onChange={(ease) => set({ ...transition, ease })}
+              />
+            )}
+          </>
+        )}
+      </div>
+
+      {isEntrance && <StaggerEditor index={index} stagger={shown.stagger} />}
+
+      {hasStart && (
+        <StateEditor
+          title={shown.stagger ? 'Each child from' : 'From'}
+          state={shown.from ?? {}}
+          emptyText="Current style"
+          onChange={(from) => setStates(index, from, shown.to)}
+        />
       )}
+      <StateEditor
+        title={shown.stagger ? 'Each child to' : hasStart ? 'To' : 'While active'}
+        state={shown.to}
+        emptyText="Nothing changes"
+        keepOne
+        onChange={(to) => setStates(index, shown.from, to)}
+      />
+
+      <div className="mt-1">
+        <SavePreset index={index} />
+      </div>
+      <MotionCode nodeId={nodeId} />
     </div>
+  );
+}
+
+/** The element's code as it is in the file: what the panel just wrote. */
+function MotionCode({ nodeId }: { nodeId: string }) {
+  const id = useStudio((s) => s.selection?.id);
+  const version = useStudio((s) => (id ? locate(s.files, id)?.file.contentHash : undefined));
+  const [lines, setLines] = useState<string[] | null>(null);
+  useEffect(() => {
+    if (!id) return;
+    let current = true;
+    api
+      .source(id)
+      .then((source) => {
+        if (!current) return;
+        // The opening tag is what the panel writes; that is what is shown.
+        const end = source.lines.findIndex((l) => /^\s*>$|>\s*$/.test(l));
+        const tag = source.lines.slice(0, end === -1 ? 8 : Math.min(end + 1, 14));
+        const indent = Math.min(
+          ...tag.filter((l) => l.trim()).map((l) => /^\s*/.exec(l)![0].length),
+        );
+        setLines(tag.map((l) => l.slice(indent)));
+      })
+      .catch(() => current && setLines(null));
+    return () => {
+      current = false;
+    };
+  }, [id, version, nodeId]);
+  if (!lines) return null;
+  return (
+    <pre
+      data-motion-code
+      className="mt-1.5 overflow-x-auto rounded-control bg-control p-2.5 text-[11px] leading-relaxed text-code select-text"
+    >
+      {lines.join('\n')}
+    </pre>
   );
 }
 
@@ -464,7 +606,7 @@ function SavePreset({ index }: { index: number }) {
         type="button"
         disabled={!name.trim()}
         onClick={() => void save()}
-        className="h-7 rounded-control bg-accent px-2 font-medium text-white disabled:opacity-40"
+        className="h-7 rounded-control bg-accent px-2 font-medium text-on-accent disabled:opacity-40"
       >
         Save
       </button>
@@ -551,9 +693,9 @@ function StateEditor({
   };
 
   return (
-    <div className="flex flex-col gap-1" role="group" aria-label={`${title} state`}>
+    <div className="mt-2 flex flex-col gap-1.5" role="group" aria-label={`${title} state`}>
       <div className="flex h-6 items-center justify-between">
-        <span className="text-fg-2">{title}</span>
+        <h4 className="text-[11px] tracking-[0.08em] text-fg-2 uppercase">{title}</h4>
         {missing.length > 0 && (
           <select
             aria-label={`Add property to ${title}`}
@@ -562,7 +704,7 @@ function StateEditor({
               const key = e.target.value as StateKey;
               if (key) put(key, PROPS[key].fresh);
             }}
-            className="h-6 rounded-[6px] bg-control px-1 text-fg-2 outline-none hover:text-fg focus:outline focus:outline-accent"
+            className="h-6 cursor-pointer rounded-control bg-transparent px-1 text-fg-2 outline-none hover:text-fg focus:outline focus:outline-accent"
           >
             <option value="">+ Property</option>
             {missing.map((k) => (
@@ -665,24 +807,20 @@ function EaseEditor({ ease, onChange }: { ease: Easing; onChange(ease: Easing): 
   const curve = typeof ease === 'string' ? NAMED_BEZIER[ease] : ease;
 
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap gap-1">
-        {NAMED_EASINGS.map((name) => (
-          <button
-            key={name}
-            type="button"
-            onClick={() => onChange(name)}
-            className={cx(
-              'h-6 rounded-full px-2 font-medium',
-              ease === name
-                ? 'bg-accent text-white'
-                : 'bg-control text-fg-2 hover:bg-control-hover hover:text-fg',
-            )}
-          >
-            {name}
-          </button>
-        ))}
-      </div>
+    <div className="flex flex-col gap-1.5">
+      <PropRow label="Easing">
+        <InlineSelect
+          label="Easing"
+          value={typeof ease === 'string' ? ease : 'custom'}
+          options={[
+            ...NAMED_EASINGS.map((name) => ({ value: name, label: name })),
+            ...(typeof ease === 'string' ? [] : [{ value: 'custom' as const, label: 'custom' }]),
+          ]}
+          onChange={(name) => {
+            if (name !== 'custom') onChange(name);
+          }}
+        />
+      </PropRow>
       {curve ? (
         <>
           <BezierGraph curve={curve} onChange={onChange} />
