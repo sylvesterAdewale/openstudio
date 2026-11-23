@@ -25,6 +25,7 @@ export const api = {
   presets: () => get<{ presets: Preset[]; problems: string[] }>('presets'),
   project: () => get<{ name: string }>('project'),
   git: () => get<GitStatus>('git'),
+  reducedMotion: () => get<{ layout: string | null; on: boolean }>('reduced-motion'),
 };
 
 export type Reply = Extract<ServerMessage, { type: 'applied' | 'rejected' | 'committed' }>;

@@ -28,6 +28,12 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
     message: z.string().trim().min(1).max(2000),
     files: z.array(z.string().min(1)).min(1),
   }),
+  z.object({
+    /** Adds or removes the reduced-motion provider in the root layout (task 2.23). */
+    type: z.literal('setReducedMotion'),
+    id: z.string().min(1),
+    on: z.boolean(),
+  }),
 ]);
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;
 
@@ -42,6 +48,8 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
     contentHash: z.string(),
     /** Old-to-new refs for the nodes the op touched, so the UI can re-select. */
     remapped: z.array(RemapSchema),
+    /** Something the engine did besides the op, for the studio to say (e.g. a file it added). */
+    notice: z.string().optional(),
   }),
   z.object({
     type: z.literal('rejected'),

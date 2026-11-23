@@ -1,6 +1,7 @@
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { diffSplice, tidy } from './format.js';
+import { MOTION_PROVIDER_SOURCE } from './provider-file.js';
 import { SCROLL_EFFECT_SOURCE } from './scroll-file.js';
 import {
   applySplices,
@@ -25,6 +26,11 @@ import {
 } from '@openstudio/core';
 import {
   addPresetSplice,
+  addProvider,
+  findProvider,
+  PROVIDER_FILE,
+  removeProvider,
+  usesMotion,
   newPresetsFile,
   printPreset,
   readPresets,
@@ -198,6 +204,11 @@ export class Project {
       const parentIndent = parent ? parent.range.start - lineStart : 0;
       snippet = await formatSnippet(this.root, file, op.node, parentIndent + 2);
     }
+    // The first animation in a project also brings the reduced-motion provider (2.23).
+    const firstAnimation =
+      op.kind === 'setAnimation' &&
+      op.animation !== null &&
+      ![...this.trees.values()].some((t) => usesMotion(t));
     // A scroll effect needs the shared ScrollEffect component; it is written once.
     let scrollFile: string | undefined;
     if (op.kind === 'setAnimation' && op.animation?.trigger === 'scroll') {
@@ -311,8 +322,80 @@ export class Project {
     if (reply.type === 'applied' && splices.length > 0) {
       this.undoStack.push({ file, splices: this.lastInverse!, hashBefore: reply.contentHash });
       this.redoStack = [];
+      if (firstAnimation) {
+        const added = await this.addProviderWithFirstAnimation();
+        if (added) reply.notice = added;
+      }
     }
     return reply;
+  }
+
+  /** The root layout: `app/layout.tsx` or `src/app/layout.tsx`. */
+  private rootLayout(): string | undefined {
+    return this.files().find((f) => /^(src\/)?app\/layout\.[jt]sx$/.test(f));
+  }
+
+  /** Whether the root layout respects the OS's reduced-motion setting. */
+  async reducedMotion(): Promise<{ layout: string | null; on: boolean }> {
+    const layout = this.rootLayout();
+    if (!layout) return { layout: null, on: false };
+    return { layout, on: findProvider(await this.fresh(layout)) !== undefined };
+  }
+
+  /** Adds or removes MotionProvider in the root layout. An ordinary, undoable edit. */
+  async setReducedMotion(id: string, on: boolean): Promise<Reply> {
+    const layout = this.rootLayout();
+    if (!layout)
+      return this.rejected(id, reject('unsupported', 'This project has no app/layout.tsx'));
+    const providerFile = on ? await this.ensureProviderFile() : undefined;
+    if (providerFile && isRejection(providerFile)) return this.rejected(id, providerFile);
+    const tree = await this.fresh(layout);
+    tree.preferredQuote = await preferredQuote(this.root, layout);
+    const splices = on ? addProvider(tree, providerFile as string) : removeProvider(tree);
+    if (isRejection(splices)) return this.rejected(id, splices);
+    const reply = await this.write(id, layout, tree.contentHash, splices, []);
+    if (reply.type === 'applied' && splices.length > 0) {
+      this.undoStack.push({
+        file: layout,
+        splices: this.lastInverse!,
+        hashBefore: reply.contentHash,
+      });
+      this.redoStack = [];
+    }
+    return reply;
+  }
+
+  /**
+   * With a project's first animation: the provider, as its own undo step placed before the
+   * animation's, so one undo takes back only the animation. Returns what to tell the user,
+   * or nothing if it was not added (no layout, no {children}, already there).
+   */
+  private async addProviderWithFirstAnimation(): Promise<string | undefined> {
+    const effect = this.undoStack.pop()!;
+    const state = await this.reducedMotion();
+    const reply =
+      state.layout && !state.on ? await this.setReducedMotion('provider', true) : undefined;
+    this.undoStack.push(effect);
+    if (reply?.type !== 'applied') return undefined;
+    return `Added reduced-motion support to ${state.layout}: visitors who ask their system for less motion get it. Turn it off in the Animate tab.`;
+  }
+
+  /** Writes the MotionProvider component once, next to ScrollEffect, and returns its path. */
+  private async ensureProviderFile(): Promise<string | Rejection> {
+    const base = this.files().some((f) => f.startsWith('src/app/')) ? 'src/' : '';
+    const file = `${base}${PROVIDER_FILE}`;
+    if (this.trees.has(file)) return file;
+    const full = resolveWritable(this.root, file);
+    if (typeof full !== 'string') return full;
+    try {
+      await mkdir(path.dirname(full), { recursive: true });
+      await writeFile(full, MOTION_PROVIDER_SOURCE, { flag: 'wx' });
+      this.ownWrites.set(file, hashContent(MOTION_PROVIDER_SOURCE));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    }
+    await this.load(file);
+    return file;
   }
 
   /**

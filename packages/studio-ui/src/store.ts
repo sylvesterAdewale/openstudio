@@ -64,6 +64,10 @@ type StudioState = {
   projectName: string;
   /** Uncommitted changes in the project, or `null` before the first look. */
   git: GitStatus | null;
+  /** Whether the root layout respects the OS reduced-motion setting (task 2.23). */
+  reducedMotion: { layout: string | null; on: boolean } | null;
+  /** The frames show the page as a visitor who asked for reduced motion sees it. */
+  previewReduced: boolean;
 
   init(): void;
   say(message: string): void;
@@ -88,6 +92,9 @@ type StudioState = {
   applyPreset(key: string, index: number, presetId: string): void;
   loadPresets(): Promise<void>;
   loadGit(): Promise<void>;
+  loadReducedMotion(): Promise<void>;
+  setReducedMotion(on: boolean): Promise<void>;
+  setPreviewReduced(on: boolean): void;
   /** Commits exactly `files` with `message`. Resolves true when committed. */
   commit(message: string, files: string[]): Promise<boolean>;
   /** Saves the effect at `index` as a preset in the project. Resolves true when written. */
@@ -225,12 +232,26 @@ function editEffect(next: Animation): void {
   useStudio.setState({ effectDraft: { trigger: next.trigger, effect: next } });
   if (state.selection) replay(state.selection.id, next);
   clearTimeout(draftTimer);
-  draftTimer = setTimeout(() => {
-    void useStudio
+  pendingWrite = () => {
+    pendingWrite = undefined;
+    return useStudio
       .getState()
       .run({ kind: 'setAnimation', animation: next })
       .finally(() => useStudio.setState({ effectDraft: null }));
-  }, 150);
+  };
+  draftTimer = setTimeout(() => void pendingWrite?.(), 150);
+}
+
+/** The edit still waiting for its 150 ms of stillness, if any. */
+let pendingWrite: (() => Promise<void>) | undefined;
+
+/**
+ * Writes a waiting edit now. Undo and redo call it first, so an edit made just before
+ * pressing undo is written and then undone, never written after the undo and so restored.
+ */
+async function flushPendingWrite(): Promise<void> {
+  clearTimeout(draftTimer);
+  await pendingWrite?.();
 }
 let connection: Connection | undefined;
 let noticeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -278,6 +299,8 @@ export const useStudio = create<StudioState>((set, get) => {
   const settle = async (reply: Awaited<ReturnType<Connection['send']>>, selectedRef?: NodeRef) => {
     if (reply.type === 'rejected') return notify(reply.message);
     void get().loadGit();
+    void get().loadReducedMotion();
+    if (reply.type === 'applied' && reply.notice) notify(reply.notice);
     if (reply.type !== 'applied') return;
     const moved = selectedRef
       ? reply.remapped.find((r) => r.from.start === selectedRef.start)?.to
@@ -295,6 +318,8 @@ export const useStudio = create<StudioState>((set, get) => {
     inspectorTab: 'animate',
     projectName: '',
     git: null,
+    reducedMotion: null,
+    previewReduced: false,
     breakpoint: 'desktop',
     view: { pan: { x: 48, y: 72 }, zoom: 0.4 },
     notice: null,
@@ -312,6 +337,7 @@ export const useStudio = create<StudioState>((set, get) => {
           set({ status: 'connected' });
           void get().loadPresets();
           void get().loadGit();
+          void get().loadReducedMotion();
           void api.project().then(
             ({ name }) => set({ projectName: name }),
             () => {},
@@ -441,8 +467,14 @@ export const useStudio = create<StudioState>((set, get) => {
       await settle(await connection.send({ type: 'op', op }), target);
     },
 
-    undo: async () => connection && settle(await connection.send({ type: 'undo' })),
-    redo: async () => connection && settle(await connection.send({ type: 'redo' })),
+    undo: async () => {
+      await flushPendingWrite();
+      if (connection) await settle(await connection.send({ type: 'undo' }));
+    },
+    redo: async () => {
+      await flushPendingWrite();
+      if (connection) await settle(await connection.send({ type: 'redo' }));
+    },
 
     // The Effects panel edits the selected element's real Motion props. `key` is unused:
     // the panel always works on the selection.
@@ -468,6 +500,18 @@ export const useStudio = create<StudioState>((set, get) => {
         animation: { ...rest, ...(from ? { from } : {}), to, transition },
       });
     },
+
+    loadReducedMotion: async () => {
+      const reducedMotion = await api.reducedMotion().catch(() => null);
+      if (reducedMotion) set({ reducedMotion });
+    },
+
+    setReducedMotion: async (on) => {
+      if (!connection) return;
+      await settle(await connection.send({ type: 'setReducedMotion', on }));
+    },
+
+    setPreviewReduced: (previewReduced) => set({ previewReduced }),
 
     loadGit: async () => {
       const git = await api.git().catch(() => null);

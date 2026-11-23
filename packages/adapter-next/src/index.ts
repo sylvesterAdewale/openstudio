@@ -11,6 +11,14 @@ export {
 export { instrument, type Instrumented } from './instrument.js';
 export { SCROLL_COMPONENT, SCROLL_FILE, scrollImport } from './scroll.js';
 export {
+  addProvider,
+  findProvider,
+  PROVIDER_COMPONENT,
+  PROVIDER_FILE,
+  removeProvider,
+  usesMotion,
+} from './provider.js';
+export {
   addPresetSplice,
   newPresetsFile,
   printPreset,

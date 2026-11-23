@@ -62,6 +62,9 @@ export function Canvas() {
   const view = useStudio((s) => s.view);
   const breakpoint = useStudio((s) => s.breakpoint);
   const active = FRAMES.find((f) => f.id === breakpoint)!;
+  const previewReduced = useStudio((s) => s.previewReduced);
+  // The proxy makes a page loaded this way match prefers-reduced-motion (dev only).
+  const src = route === null ? null : previewReduced ? `${route}?__openstudio_reduced=1` : route;
   const container = useRef<HTMLDivElement>(null);
   const frames = useRef(new Map<Breakpoint, HTMLIFrameElement>());
   const [heights, setHeights] = useState<Record<string, number>>({});
@@ -338,7 +341,7 @@ export function Canvas() {
               <iframe
                 {...(frame.id === active.id ? { 'data-frame': frame.id } : {})}
                 title={`${frame.label} preview`}
-                src={route}
+                src={src!}
                 ref={(el) => {
                   if (el) frames.current.set(frame.id, el);
                   else frames.current.delete(frame.id);
@@ -398,6 +401,23 @@ export function Canvas() {
             />
           );
         })()}
+      <button
+        type="button"
+        aria-pressed={previewReduced}
+        title="Show the page as a visitor who asked their system for less motion sees it"
+        onClick={(e) => {
+          e.stopPropagation();
+          useStudio.getState().setPreviewReduced(!previewReduced);
+        }}
+        className={cx(
+          'absolute top-2.5 right-2.5 h-6 rounded-control px-2 text-[11px] transition-colors',
+          previewReduced
+            ? 'bg-accent text-on-accent'
+            : 'border border-line bg-panel text-fg-2 hover:text-fg',
+        )}
+      >
+        Preview reduced motion
+      </button>
       <Notice />
     </div>
   );

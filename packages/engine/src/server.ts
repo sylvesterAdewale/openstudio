@@ -131,20 +131,22 @@ export async function startEngine(options: EngineOptions): Promise<Engine> {
             ? project.applyOp(message.id, message.op)
             : message.type === 'savePreset'
               ? project.savePreset(message.id, message.name, message.animation)
-              : message.type === 'commit'
-                ? gitCommit(root, message.message, message.files).then((result): ServerMessage =>
-                    result.ok
-                      ? { type: 'committed', id: message.id, hash: result.hash }
-                      : {
-                          type: 'rejected',
-                          id: message.id,
-                          reason: 'unsupported',
-                          message: result.error,
-                        },
-                  )
-                : message.type === 'undo'
-                  ? project.undo(message.id)
-                  : project.redo(message.id),
+              : message.type === 'setReducedMotion'
+                ? project.setReducedMotion(message.id, message.on)
+                : message.type === 'commit'
+                  ? gitCommit(root, message.message, message.files).then((result): ServerMessage =>
+                      result.ok
+                        ? { type: 'committed', id: message.id, hash: result.hash }
+                        : {
+                            type: 'rejected',
+                            id: message.id,
+                            reason: 'unsupported',
+                            message: result.error,
+                          },
+                    )
+                  : message.type === 'undo'
+                    ? project.undo(message.id)
+                    : project.redo(message.id),
         )
         .then((reply) => socket.send(JSON.stringify(reply)))
         .catch((error) =>
@@ -283,6 +285,8 @@ async function api(url: URL, res: ServerResponse, project: Project): Promise<voi
       return send(res, 200, { name: path.basename(project.root) });
     case 'git':
       return send(res, 200, await gitStatus(project.root));
+    case 'reduced-motion':
+      return send(res, 200, await project.reducedMotion());
     default:
       return send(res, 404, { error: 'Unknown endpoint' });
   }

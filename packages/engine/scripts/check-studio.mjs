@@ -43,7 +43,12 @@ try {
   browser = await chromium.launch({ channel });
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const errors = [];
-  page.on('pageerror', (e) => errors.push(String(e)));
+  // Errors thrown by the user's app in the frames (its Next.js chunks) are the app's, not
+  // the studio's: kept apart and shown, never counted as a studio failure.
+  const appErrors = [];
+  page.on('pageerror', (e) =>
+    (/\/_next\//.test(e.stack ?? '') ? appErrors : errors).push(String(e)),
+  );
   const shot = async (name) => shots && page.screenshot({ path: path.join(shots, `${name}.png`) });
 
   console.log('Dashboard');
@@ -469,6 +474,72 @@ try {
     .getByRole('heading', { name: 'motion.section', exact: true })
     .waitFor({ timeout: 15000 });
   check('the selection follows the element under its new name', true);
+
+  // Reduced motion (2.23): the first animation brings the provider into the root layout.
+  const layoutFile = path.join(root, 'app/layout.tsx');
+  let layoutNow = '';
+  for (let i = 0; i < 80 && !layoutNow.includes('<MotionProvider>'); i++) {
+    await page.waitForTimeout(100);
+    layoutNow = readFileSync(layoutFile, 'utf8');
+  }
+  check(
+    'the first animation adds reduced-motion support to the root layout, and says so',
+    layoutNow.includes('<MotionProvider>{children}</MotionProvider>') &&
+      existsSync(path.join(root, 'components/openstudio/motion-provider.tsx')) &&
+      (await page
+        .getByText('Added reduced-motion support to app/layout.tsx')
+        .waitFor({ timeout: 5000 })
+        .then(
+          () => true,
+          () => false,
+        )),
+  );
+  check(
+    'the Animate tab shows it is respected',
+    (await page.getByLabel('Reduced motion', { exact: true }).inputValue()) === 'respect',
+  );
+  const reducedInFrame = () =>
+    page.evaluate(
+      () =>
+        document
+          .querySelector('iframe[data-frame]')
+          ?.contentWindow?.matchMedia('(prefers-reduced-motion: reduce)').matches ?? null,
+    );
+  await page.getByRole('button', { name: 'Preview reduced motion' }).click();
+  let reducedOn = null;
+  for (let i = 0; i < 150 && reducedOn !== true; i++) {
+    await page.waitForTimeout(100);
+    reducedOn = await reducedInFrame().catch(() => null);
+  }
+  check('Preview reduced motion loads the frame as a reduced-motion visitor', reducedOn === true);
+  // Every frame reloads; wait until all have started before going on (a page torn down
+  // mid-start raises a Next.js router error).
+  const framesReady = () =>
+    page.waitForFunction(
+      () =>
+        Array.from(document.querySelectorAll('iframe')).every(
+          (f) =>
+            f.contentDocument?.readyState === 'complete' &&
+            f.contentDocument.querySelector('main[data-os]'),
+        ),
+      null,
+      { timeout: 60000 },
+    );
+  await framesReady();
+  await page.waitForTimeout(1000);
+  await page.getByRole('button', { name: 'Preview reduced motion' }).click();
+  let reducedOff = null;
+  for (let i = 0; i < 150 && reducedOff !== false; i++) {
+    await page.waitForTimeout(100);
+    reducedOff = await reducedInFrame().catch(() => null);
+  }
+  check('and turning it off brings the normal page back', reducedOff === false);
+  await framesReady();
+  await page.waitForTimeout(1000);
+  await desktop.locator('main[data-os]').waitFor({ timeout: 30000 });
+  await page
+    .getByRole('heading', { name: 'motion.section', exact: true })
+    .waitFor({ timeout: 15000 });
 
   // The Timeline: a bar per animated property; dragging writes the timing.
   const bar = page.getByRole('slider', { name: 'section · opacity timing' });
@@ -936,6 +1007,8 @@ try {
   );
 
   check('no uncaught errors in the studio', errors.length === 0, errors.join('; '));
+  if (appErrors.length > 0)
+    console.log(`  note the app itself threw: ${[...new Set(appErrors)].join('; ')}`);
 } catch (error) {
   failed = true;
   console.error(error);

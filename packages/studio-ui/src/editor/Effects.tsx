@@ -187,6 +187,7 @@ export function EffectsSection({
           ))}
         </div>
       )}
+      {effects.length > 0 && <ReducedMotionRow />}
       {effects[active] && (
         <EffectEditor
           key={`${effects[active]!.trigger}-${active}`}
@@ -196,6 +197,33 @@ export function EffectsSection({
         />
       )}
     </Section>
+  );
+}
+
+/**
+ * Reduced motion for the whole project (task 2.23): the root layout's MotionProvider makes
+ * visitors who ask their system for less motion get it. Added with the first animation.
+ */
+function ReducedMotionRow() {
+  const state = useStudio((s) => s.reducedMotion);
+  const setReducedMotion = useStudio((s) => s.setReducedMotion);
+  if (!state?.layout) return null;
+  return (
+    <div
+      title={`Wraps the pages in ${state.layout} so Motion follows the visitor's system setting`}
+    >
+      <PropRow label="Reduced motion">
+        <InlineSelect
+          label="Reduced motion"
+          value={state.on ? 'respect' : 'off'}
+          options={[
+            { value: 'respect', label: 'Respect the system' },
+            { value: 'off', label: 'Off' },
+          ]}
+          onChange={(v) => void setReducedMotion(v === 'respect')}
+        />
+      </PropRow>
+    </div>
   );
 }
 

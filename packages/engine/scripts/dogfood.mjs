@@ -39,7 +39,12 @@ try {
   browser = await chromium.launch({ channel });
   const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
   const errors = [];
-  page.on('pageerror', (e) => errors.push(String(e)));
+  // Errors thrown by the user's app in the frames (its Next.js chunks) are the app's, not
+  // the studio's: kept apart and shown, never counted as a studio failure.
+  const appErrors = [];
+  page.on('pageerror', (e) =>
+    (/\/_next\//.test(e.stack ?? '') ? appErrors : errors).push(String(e)),
+  );
 
   // ---- the hands ----
   /** Does one thing in the UI and waits for the file to change because of it. */
@@ -209,6 +214,8 @@ try {
   );
   check('no OpenStudio imports or attributes in the source', !/@openstudio|data-os/.test(code));
   check('no uncaught errors in the studio', errors.length === 0, errors.join('; '));
+  if (appErrors.length > 0)
+    console.log(`  note the app itself threw: ${[...new Set(appErrors)].join('; ')}`);
 
   await page.getByRole('radio', { name: 'Desktop', exact: true }).click();
   await page.locator('[data-canvas]').click({ position: { x: 5, y: 5 } });
