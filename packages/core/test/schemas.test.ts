@@ -63,6 +63,8 @@ describe('AnimationSchema', () => {
       'Pop',
       'Blur in',
       'Float loop',
+      'Lift',
+      'Push in',
       'Parallax',
     ]);
     for (const preset of BUILT_IN_PRESETS) {

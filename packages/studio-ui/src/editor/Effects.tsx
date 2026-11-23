@@ -489,6 +489,7 @@ function EffectEditor({
           title={shown.stagger ? 'Each child from' : 'From'}
           state={shown.from ?? {}}
           emptyText="Current style"
+          noShadow={effect.trigger === 'scroll'}
           onChange={(from) => setStates(index, from, shown.to)}
         />
       )}
@@ -497,6 +498,7 @@ function EffectEditor({
         state={shown.to}
         emptyText="Nothing changes"
         keepOne
+        noShadow={effect.trigger === 'scroll'}
         onChange={(to) => setStates(index, shown.from, to)}
       />
 
@@ -733,6 +735,12 @@ const PROPS: Record<StateKey, Spec> = {
   filter: { label: 'Filter', kind: 'text', fresh: 'blur(0px)', css: 'filter' },
   backgroundColor: { label: 'Fill', kind: 'text', fresh: '#ffffff', css: 'background-color' },
   color: { label: 'Text colour', kind: 'text', fresh: '#000000', css: 'color' },
+  boxShadow: {
+    label: 'Shadow',
+    kind: 'text',
+    fresh: '0 12px 24px rgba(0, 0, 0, 0.12)',
+    css: 'box-shadow',
+  },
   borderRadius: {
     label: 'Radius',
     kind: 'number',
@@ -751,6 +759,7 @@ function StateEditor({
   state,
   emptyText,
   keepOne,
+  noShadow,
   onChange,
 }: {
   title: string;
@@ -758,10 +767,12 @@ function StateEditor({
   emptyText: string;
   /** The end state of an effect must change at least one property. */
   keepOne?: boolean;
+  /** Scroll effects: ScrollEffect.tsx files already in projects do not animate a shadow. */
+  noShadow?: boolean;
   onChange(state: Keyframe): void;
 }) {
   const keys = ORDER.filter((k) => state[k] !== undefined);
-  const missing = ORDER.filter((k) => state[k] === undefined);
+  const missing = ORDER.filter((k) => state[k] === undefined && !(noShadow && k === 'boxShadow'));
   const put = (key: StateKey, value: string | number | undefined) => {
     const next: Record<string, string | number> = { ...(state as Record<string, string | number>) };
     if (value === undefined) delete next[key];
@@ -851,7 +862,7 @@ function CssValue({
     else if (!valid) useStudio.getState().say(`“${draft.trim()}” is not a valid ${property} value`);
     setDraft(null);
   };
-  return (
+  const field = (
     <input
       aria-label={label}
       value={text}
@@ -868,6 +879,29 @@ function CssValue({
       )}
     />
   );
+  if (!/color$/.test(property)) return field;
+  return (
+    <div className="flex min-w-0 flex-1 items-center gap-1">
+      <input
+        type="color"
+        aria-label={`${label} swatch`}
+        value={toHex(value)}
+        onChange={(e) => e.target.value !== toHex(value) && onCommit(e.target.value)}
+        className="size-7 shrink-0 cursor-pointer rounded-control border border-line bg-control p-0.5"
+      />
+      {field}
+    </div>
+  );
+}
+
+/** A colour as #rrggbb for the swatch; anything it cannot show (a named colour, rgba) is black. */
+function toHex(value: string): string {
+  const v = value.trim();
+  if (/^#[0-9a-f]{6}$/i.test(v)) return v.toLowerCase();
+  const short = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(v);
+  if (short)
+    return `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}`.toLowerCase();
+  return '#000000';
 }
 
 /** Bezier equivalents of the named easings. `anticipate` is not a single cubic curve. */

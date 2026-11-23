@@ -98,6 +98,24 @@ export const BUILT_IN_PRESETS: readonly Preset[] = [
     },
   },
   {
+    id: 'lift',
+    name: 'Lift',
+    animation: {
+      trigger: 'hover',
+      to: { y: -4, boxShadow: '0 12px 24px rgba(0, 0, 0, 0.12)' },
+      transition: { type: 'spring', duration: 0.3, bounce: 0 },
+    },
+  },
+  {
+    id: 'push-in',
+    name: 'Push in',
+    animation: {
+      trigger: 'press',
+      to: { scale: 0.97 },
+      transition: { type: 'spring', duration: 0.2, bounce: 0 },
+    },
+  },
+  {
     id: 'parallax',
     name: 'Parallax',
     animation: {

@@ -245,8 +245,14 @@ describe('preview and codegen agree', () => {
   it('the written transition is exactly the object the preview passes to Motion', () => {
     // Scroll effects have no timing: the scroll position drives them.
     for (const preset of BUILT_IN_PRESETS.filter((p) => p.animation.trigger !== 'scroll')) {
-      const written = motionProps([preset.animation]).find(([name]) => name === 'transition')![1];
-      const evaluated = new Function(`return (${written});`)();
+      // A gesture carries its transition inside its own prop; the rest write it at the top.
+      const gesture = { hover: 'whileHover', press: 'whileTap' }[
+        preset.animation.trigger as string
+      ];
+      const props = motionProps([preset.animation]);
+      const evaluated = gesture
+        ? new Function(`return (${props.find(([name]) => name === gesture)![1]});`)().transition
+        : new Function(`return (${props.find(([name]) => name === 'transition')![1]});`)();
       expect(evaluated, preset.id).toEqual(motionTransition(preset.animation));
     }
     const hover: Animation = {

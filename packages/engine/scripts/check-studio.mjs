@@ -758,6 +758,14 @@ try {
       'initial whileInView viewport whileHover transition',
   );
 
+  // Hover and press style states (2.24): a shadow, through the Lift preset.
+  await page.getByRole('button', { name: 'Lift', exact: true }).click();
+  check(
+    'a hover can change the shadow, written inside whileHover with its transition',
+    await fileHas(
+      /whileHover=\{\{\s*y: -4,\s*boxShadow: '0 12px 24px rgba\(0, 0, 0, 0\.12\)',\s*transition: \{ type: 'spring', duration: 0\.3, bounce: 0 \},?\s*\}\}/,
+    ),
+  );
   await page.getByRole('button', { name: 'Remove Hover effect' }).click();
   // Wait for the hover prop to leave the file, then look at what remains.
   for (let i = 0; i < 80 && readFileSync(pageFile, 'utf8').includes('whileHover'); i++) {

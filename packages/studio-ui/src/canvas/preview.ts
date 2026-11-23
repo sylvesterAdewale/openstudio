@@ -25,6 +25,7 @@ const VISUAL = [
   'backgroundColor',
   'color',
   'borderRadius',
+  'boxShadow',
 ] as const;
 type Before = { inline: string; looked: Record<(typeof VISUAL)[number], string> };
 
