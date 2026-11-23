@@ -50,7 +50,11 @@ try {
   await page.goto(engine.url);
   await page.getByText('Connected').waitFor({ timeout: 15000 });
   const card = page.getByRole('button', { name: /app\/page\.tsx/ });
-  check('lists the real route', (await card.count()) === 1);
+  await card
+    .first()
+    .waitFor({ timeout: 15000 })
+    .catch(() => {});
+  check('lists the real route', (await card.count()) === 1, `${await card.count()} cards`);
   await page.waitForTimeout(1500);
   await shot('dashboard');
 
@@ -204,16 +208,30 @@ try {
     'the selection follows the moved element',
     (await page.getByRole('heading', { name: 'Counter', exact: true }).count()) === 1,
   );
-  await page.waitForFunction(
-    () => {
-      const frame = document.querySelector('iframe[data-frame]');
-      const main = frame?.contentDocument?.querySelector('main');
-      return main?.children[1]?.tagName === 'BUTTON';
-    },
-    null,
-    { timeout: 15000 },
-  );
-  check('the page shows the new order', true);
+  const order = () =>
+    page.evaluate(() =>
+      Array.from(
+        document.querySelector('iframe[data-frame]')?.contentDocument?.querySelector('main')
+          ?.children ?? [],
+      )
+        .map((c) => c.tagName)
+        .join(' '),
+    );
+  const reordered = await page
+    .waitForFunction(
+      () => {
+        const frame = document.querySelector('iframe[data-frame]');
+        const main = frame?.contentDocument?.querySelector('main');
+        return main?.children[1]?.tagName === 'BUTTON';
+      },
+      null,
+      { timeout: 30000 },
+    )
+    .then(
+      () => true,
+      () => false,
+    );
+  check('the page shows the new order', reordered, reordered ? '' : `main is: ${await order()}`);
   await undoFromCanvas();
   await page.waitForTimeout(600);
   check('undo puts it back byte for byte', readFileSync(pageFile, 'utf8') === original);
@@ -681,10 +699,10 @@ try {
   );
   // Stagger the grid's cards: a .map() list in a Server Component file (ADR-007 option B).
   const staggerGroup = page.getByRole('radiogroup', { name: 'Stagger children' });
-  // The open card was Hover, just removed: open In view.
-  if ((await staggerGroup.count()) === 0) {
-    await page.getByRole('tab', { name: 'In view', exact: true }).click();
-  }
+  // With Hover gone, In view is the only effect, so the panel shows it with no tabs. Wait
+  // for the panel to get there rather than reading it straight after the file changed.
+  await page.getByRole('tab', { name: 'Hover', exact: true }).waitFor({ state: 'detached' });
+  await staggerGroup.waitFor({ timeout: 15000 });
   await staggerGroup.getByRole('radio', { name: 'Stagger' }).click();
   check(
     'stagger writes staggerChildren on the parent of a server-rendered list',
@@ -782,6 +800,53 @@ try {
   check('and selects the wrapper, where the effect lives', true);
   await page.keyboard.press('Control+z');
   check('one undo takes the wrapper away', await fileBecomes(original));
+
+  console.log('Scroll effect');
+  await row('section').click();
+  await tab('Animate');
+  await page.getByRole('button', { name: 'Add effect' }).click();
+  await page.getByRole('button', { name: /^Scroll/ }).click();
+  const scrollDialog = page.getByRole('dialog', { name: 'Wrap in a motion layer' });
+  await scrollDialog.getByText('Wrap in a scroll effect?').waitFor({ timeout: 5000 });
+  check(
+    'Scroll asks before wrapping, and writes nothing yet',
+    readFileSync(pageFile, 'utf8') === original,
+  );
+  await scrollDialog.getByRole('button', { name: 'Wrap and add Scroll' }).click();
+  const sharedScroll = path.join(root, 'components/openstudio/ScrollEffect.tsx');
+  check(
+    'it wraps the element in ScrollEffect, imported the way the page imports',
+    (await fileHas("import { ScrollEffect } from '@/components/openstudio/ScrollEffect';")) &&
+      (await fileHas(/<ScrollEffect\n\s+from=\{\{ y: 40 \}\}\n\s+to=\{\{ y: -40 \}\}/)) &&
+      existsSync(sharedScroll),
+  );
+  check(
+    'the page runs it: Motion drives the wrapper as the page scrolls',
+    await page
+      .waitForFunction(
+        () => {
+          const grid = document
+            .querySelector('iframe[data-frame]')
+            ?.contentDocument?.querySelector('main section.grid');
+          return !!grid && /translate|matrix/.test(grid.parentElement?.style.transform ?? '');
+        },
+        null,
+        { timeout: 60000 },
+      )
+      .then(
+        () => true,
+        () => false,
+      ),
+  );
+  await page.getByLabel('Scroll effect starts when').selectOption('start center');
+  check(
+    'changing where it starts rewrites only that offset',
+    await fileHas("offset={['start center', 'end start']}"),
+  );
+  await shot('scroll');
+  await page.getByRole('button', { name: 'Remove Scroll effect' }).click();
+  check('removing it unwraps the element byte for byte', await fileBecomes(original));
+  check('the shared component stays for other scroll effects', existsSync(sharedScroll));
 
   console.log('Code panel and wrap');
   await row('Counter').click();

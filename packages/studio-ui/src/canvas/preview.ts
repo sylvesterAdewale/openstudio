@@ -65,6 +65,19 @@ function restore(el: HTMLElement, before: Before): void {
 }
 
 function play(motion: FrameMotion, el: HTMLElement, effect: Animation): void {
+  // A scroll effect moves its ScrollEffect wrapper with the scroll position. The preview
+  // plays the whole scroll range on the wrapper in a second and a half.
+  if (effect.trigger === 'scroll') {
+    const wrapper = el.parentElement;
+    if (!wrapper) return;
+    play(motion, wrapper, {
+      trigger: 'appear',
+      ...(effect.from ? { from: effect.from } : {}),
+      to: effect.to,
+      transition: { type: 'tween', duration: 1.5, ease: 'linear' },
+    });
+    return;
+  }
   // A stagger animates the children, each one later than the last, exactly as the page will.
   if (effect.stagger && effect.transition) {
     const { stagger, ...rest } = effect;

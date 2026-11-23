@@ -63,6 +63,7 @@ describe('AnimationSchema', () => {
       'Pop',
       'Blur in',
       'Float loop',
+      'Parallax',
     ]);
     for (const preset of BUILT_IN_PRESETS) {
       expect(AnimationSchema.safeParse(preset.animation).success, preset.id).toBe(true);
@@ -73,7 +74,10 @@ describe('AnimationSchema', () => {
 describe('canCombineTriggers', () => {
   it('follows the trigger-group merge rules', () => {
     expect(canCombineTriggers('appear', 'inView')).toBe(false); // one entrance at a time
-    expect(canCombineTriggers('loop', 'scroll')).toBe(false);
+    // A scroll effect lives on its own ScrollEffect wrapper, so it combines with anything.
+    expect(canCombineTriggers('loop', 'scroll')).toBe(true);
+    expect(canCombineTriggers('inView', 'scroll')).toBe(true);
+    expect(canCombineTriggers('scroll', 'scroll')).toBe(false);
     expect(canCombineTriggers('inView', 'loop')).toBe(false); // needs a wrapper layer
     expect(canCombineTriggers('inView', 'hover')).toBe(true);
     expect(canCombineTriggers('loop', 'press')).toBe(true);

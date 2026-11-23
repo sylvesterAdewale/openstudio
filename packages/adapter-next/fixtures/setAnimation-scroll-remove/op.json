@@ -1,0 +1,13 @@
+{
+  "kind": "setAnimation",
+  "target": {
+    "jsxPath": [
+      0,
+      0,
+      1,
+      0
+    ]
+  },
+  "animation": null,
+  "trigger": "scroll"
+}

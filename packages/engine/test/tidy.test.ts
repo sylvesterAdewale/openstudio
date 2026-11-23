@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import type { NodeRef } from '@openstudio/core';
+import type { Animation, NodeRef } from '@openstudio/core';
 import * as prettier from 'prettier';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { diffSplice } from '../src/format.js';
@@ -232,6 +232,62 @@ describe('animation edits', () => {
     expect(await disk()).toContain('<motion.section');
     expect((await project.undo('4')).type).toBe('applied');
     expect(await disk()).toBe(PAGE);
+  });
+
+  it('a scroll effect wraps the element in ScrollEffect, written once, and unwraps cleanly', async () => {
+    const parallax: Animation = {
+      trigger: 'scroll',
+      from: { y: 40 },
+      to: { y: -40 },
+      scroll: { offset: ['start end', 'end start'], range: [0, 1] },
+    };
+    const added = await project.applyOp('1', {
+      kind: 'setAnimation',
+      target: await refTo('section'),
+      animation: parallax,
+    });
+    expect(added.type).toBe('applied');
+    const shared = await readFile(
+      path.join(root, 'components/openstudio/ScrollEffect.tsx'),
+      'utf8',
+    );
+    expect(shared).toContain("'use client';");
+    expect(await prettierAccepts()).toBe(true);
+    const code = await disk();
+    expect(code).toContain('import { ScrollEffect } from "../components/openstudio/ScrollEffect";');
+    expect(code).toContain('<ScrollEffect\n');
+    // The selection stays on the element, where the effect is edited, not on the wrapper.
+    if (added.type !== 'applied') throw new Error('not applied');
+    expect(code.slice(added.remapped[0]!.to.start).startsWith('<section')).toBe(true);
+
+    const outline = (await project.outline('/'))![0]!;
+    const all = (nodes: OutlineNode[]): OutlineNode[] =>
+      nodes.flatMap((n) => [n, ...all(n.children)]);
+    const section = all(outline.components[0]!.roots).find((n) => n.name === 'section')!;
+    expect(section.effects).toEqual([parallax]);
+
+    // Changing it rewrites the wrapper's props, and the wrapper's tag is laid out afresh.
+    const edited = await project.applyOp('1b', {
+      kind: 'setAnimation',
+      target: await refTo('section'),
+      animation: { ...parallax, scroll: { offset: ['start center', 'end start'], range: [0, 1] } },
+    });
+    expect(edited.type).toBe('applied');
+    expect(await disk()).toContain('offset={["start center", "end start"]}');
+    expect(await prettierAccepts()).toBe(true);
+
+    const removed = await project.applyOp('2', {
+      kind: 'setAnimation',
+      target: await refTo('section'),
+      animation: null,
+      trigger: 'scroll',
+    });
+    expect(removed.type).toBe('applied');
+    expect(await disk()).toBe(PAGE);
+    // The shared file stays: other scroll effects may use it.
+    expect(await readFile(path.join(root, 'components/openstudio/ScrollEffect.tsx'), 'utf8')).toBe(
+      shared,
+    );
   });
 
   describe('wrap in a motion layer', () => {

@@ -12,6 +12,7 @@ import {
   type Trigger,
 } from '@openstudio/core';
 import type { AnyNode } from './ast.js';
+import { readScroll } from './scroll.js';
 import {
   allNodes,
   findParent,
@@ -332,6 +333,15 @@ function toTransition(value: unknown) {
  * way the IR cannot fully describe; the studio then shows it read-only and never rewrites it.
  */
 export function readAnimations(tree: NextSourceTree, node: NextNode): ReadResult {
+  // A scroll effect lives on the ScrollEffect wrapper around the element (task 2.22).
+  const scroll = readScroll(tree, node);
+  if (scroll === 'custom') return { effects: [], custom: true };
+  const own = readOwnAnimations(tree, node);
+  if (!scroll || own.custom) return own;
+  return { ...own, effects: [...own.effects, scroll] };
+}
+
+function readOwnAnimations(tree: NextSourceTree, node: NextNode): ReadResult {
   if (!node.name.startsWith('motion.')) return { effects: [], custom: false };
   const custom: ReadResult = { effects: [], custom: true };
   const props = readOwned(tree, node);
@@ -573,15 +583,16 @@ export function setAnimation(
       'Animating a component directly is not supported yet. Wrap it in a stack and animate that',
     );
   }
-  const current = readAnimations(tree, node);
+  // The element's own Motion props; a scroll effect lives on its wrapper (see scroll.ts).
+  const current = readOwnAnimations(tree, node);
   if (current.custom) {
     return reject(
       'locked',
       'This element has hand-written animation code. Edit it in your code editor',
     );
   }
-  if (animation?.trigger === 'scroll') {
-    return reject('unsupported', 'Scroll-linked effects are not built yet');
+  if (animation?.trigger === 'scroll' || (animation === null && trigger === 'scroll')) {
+    return reject('unsupported', 'Scroll effects are written by the scroll wrapper');
   }
   if (animation?.stagger && animation.trigger !== 'appear' && animation.trigger !== 'inView') {
     return reject('unsupported', 'Only Appear and In view effects can stagger children');
@@ -756,7 +767,12 @@ function importSplices(tree: NextSourceTree, edits: ElementEdit[]): Splice[] {
   const found = MOTION_IMPORT.exec(code);
 
   if (motionAfter && !tree.imports.has('motion')) {
-    const quote = /^import[^'"\n]*'/m.test(code) ? "'" : '"';
+    // The file's own imports decide; a file with none follows the project's formatter.
+    const quote = /^import[^'"\n]*'/m.test(code)
+      ? "'"
+      : tree.hasImports
+        ? '"'
+        : (tree.preferredQuote ?? '"');
     const semi = tree.hasImports && code[tree.importInsertPos - 1] !== ';' ? '' : ';';
     const names = callsAfter > 0 && !hasStagger ? 'motion, stagger' : 'motion';
     // A Server Component stays one: `motion/react-client` needs no "use client".

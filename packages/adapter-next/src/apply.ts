@@ -15,6 +15,36 @@ import {
   type NextSourceTree,
 } from './parse.js';
 import { setAnimation } from './motion.js';
+import {
+  readScroll,
+  rewriteScroll,
+  SCROLL_FILE,
+  scrollWrapper,
+  scrollWrapperOf,
+  unwrapScroll,
+} from './scroll.js';
+
+/**
+ * Adds, changes or removes a scroll effect (task 2.22): the element is wrapped in the
+ * shared ScrollEffect component, whose props hold the effect's values.
+ */
+function setScroll(
+  tree: NextSourceTree,
+  node: NextNode,
+  animation: import('@openstudio/core').Animation | null,
+  scrollFile: string,
+): Splice[] | Rejection {
+  if (readScroll(tree, node) === 'custom') {
+    return reject(
+      'locked',
+      'This scroll wrapper has hand-written props. Edit it in your code editor',
+    );
+  }
+  const wrapper = scrollWrapperOf(tree, node);
+  if (animation === null) return wrapper ? unwrapScroll(tree, wrapper, node) : [];
+  if (wrapper) return rewriteScroll(tree, wrapper, animation);
+  return wrap(tree, [node], scrollWrapper(tree, animation, scrollFile));
+}
 import { collectImports, escapeJsxText, printAttribute, printNewNode } from './print.js';
 
 /** Compiles one edit op to text splices against `tree.code`, or says why it cannot. */
@@ -25,6 +55,8 @@ export type ApplyOptions = {
    * printer is used.
    */
   snippet?: string | undefined;
+  /** Where the shared ScrollEffect component lives, relative to the project root. */
+  scrollFile?: string | undefined;
 };
 
 export function applyOp(
@@ -54,9 +86,19 @@ export function applyOp(
     case 'duplicate':
       return withTarget(tree, op.target, (node) => duplicate(tree, node));
     case 'setAnimation':
-      return withTarget(tree, op.target, (node) =>
-        setAnimation(tree, node, op.animation, op.trigger),
-      );
+      return withTarget(tree, op.target, (node) => {
+        const scroll =
+          op.animation?.trigger === 'scroll' ||
+          (op.animation === null && op.trigger === 'scroll') ||
+          // "Remove all" on an element whose only effect is its scroll wrapper.
+          (op.animation === null &&
+            op.trigger === undefined &&
+            scrollWrapperOf(tree, node) !== undefined &&
+            !node.name.startsWith('motion.'));
+        return scroll
+          ? setScroll(tree, node, op.animation, options.scrollFile ?? SCROLL_FILE)
+          : setAnimation(tree, node, op.animation, op.trigger);
+      });
     case 'wrap': {
       const nodes: NextNode[] = [];
       for (const ref of op.targets) {
@@ -390,7 +432,12 @@ function placeChild(
 function importSplices(tree: NextSourceTree, node: NewNode): Splice[] {
   const { code } = tree;
   const eol = eolOf(code);
-  const quote = /^import[^'"\n]*'/m.test(code) ? "'" : '"';
+  // The file's own imports decide; a file with none follows the project's formatter.
+  const quote = /^import[^'"\n]*'/m.test(code)
+    ? "'"
+    : tree.hasImports
+      ? '"'
+      : (tree.preferredQuote ?? '"');
   // Follow the file's own style: no semicolon only if its last import has none.
   const semi = tree.hasImports && code[tree.importInsertPos - 1] !== ';' ? '' : ';';
   const lines: string[] = [];

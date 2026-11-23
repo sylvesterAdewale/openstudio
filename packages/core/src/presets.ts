@@ -97,4 +97,14 @@ export const BUILT_IN_PRESETS: readonly Preset[] = [
       loop: { repeatType: 'mirror' },
     },
   },
+  {
+    id: 'parallax',
+    name: 'Parallax',
+    animation: {
+      trigger: 'scroll',
+      from: { y: 40 },
+      to: { y: -40 },
+      scroll: { offset: ['start end', 'end start'], range: [0, 1] },
+    },
+  },
 ];

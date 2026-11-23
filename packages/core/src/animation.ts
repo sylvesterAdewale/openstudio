@@ -115,9 +115,21 @@ export const AnimationSchema = z
       })
       .optional(),
   })
-  .refine((a) => a.transition !== undefined || a.trigger === 'hover' || a.trigger === 'press', {
-    message: 'Only hover and press effects can omit the transition',
-    path: ['transition'],
+  .refine(
+    (a) =>
+      a.transition !== undefined ||
+      a.trigger === 'hover' ||
+      a.trigger === 'press' ||
+      a.trigger === 'scroll',
+    {
+      message: 'Only hover, press and scroll effects can omit the transition',
+      path: ['transition'],
+    },
+  )
+  // A scroll effect is driven by the scroll position: it has offsets, not timing.
+  .refine((a) => a.trigger !== 'scroll' || a.scroll !== undefined, {
+    message: 'A scroll effect needs its scroll offsets',
+    path: ['scroll'],
   });
 export type Animation = z.infer<typeof AnimationSchema>;
 
@@ -143,6 +155,8 @@ export const TRIGGER_GROUP: Record<Trigger, 'entrance' | 'continuous' | 'gesture
  */
 export function canCombineTriggers(a: Trigger, b: Trigger): boolean {
   if (a === b) return false;
+  // A scroll effect lives on its own wrapper (ScrollEffect), so it combines with anything.
+  if (a === 'scroll' || b === 'scroll') return true;
   const ga = TRIGGER_GROUP[a];
   const gb = TRIGGER_GROUP[b];
   return ga === 'gesture' || gb === 'gesture';

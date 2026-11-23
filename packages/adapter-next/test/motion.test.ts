@@ -70,7 +70,8 @@ describe('emit, read, emit', () => {
 
       const tree = parseSource('app/page.tsx', once);
       expect(tree.syntaxError, preset.id).toBeUndefined();
-      const node = [...allNodes(tree)].find((n) => n.name === 'motion.div')!;
+      // A scroll preset wraps the element in ScrollEffect and leaves the div itself plain.
+      const node = [...allNodes(tree)].find((n) => n.name === 'motion.div' || n.name === 'div')!;
       const back = readAnimations(tree, node);
       expect(back, preset.id).toEqual({ effects: [preset.animation], custom: false });
 
@@ -242,7 +243,8 @@ describe('gestures without a transition', () => {
 
 describe('preview and codegen agree', () => {
   it('the written transition is exactly the object the preview passes to Motion', () => {
-    for (const preset of BUILT_IN_PRESETS) {
+    // Scroll effects have no timing: the scroll position drives them.
+    for (const preset of BUILT_IN_PRESETS.filter((p) => p.animation.trigger !== 'scroll')) {
       const written = motionProps([preset.animation]).find(([name]) => name === 'transition')![1];
       const evaluated = new Function(`return (${written});`)();
       expect(evaluated, preset.id).toEqual(motionTransition(preset.animation));

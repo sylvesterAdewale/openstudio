@@ -93,6 +93,8 @@ type StudioState = {
   /** Saves the effect at `index` as a preset in the project. Resolves true when written. */
   savePreset(index: number, name: string): Promise<boolean>;
   setTransition(key: string, index: number, transition: Transition): void;
+  /** Sets where a scroll effect starts and ends, relative to the viewport. */
+  setScrollOffset(index: number, offset: [string, string]): void;
   /** Switches the entrance at `index` between Appear and In view. */
   setTrigger(index: number, trigger: 'appear' | 'inView'): void;
   /** Staggers the entrance at `index` over the element's children, or stops staggering. */
@@ -185,11 +187,11 @@ function defaultEffect(trigger: Trigger): Animation {
         loop: { repeatType: 'mirror' },
       };
     case 'scroll':
+      // Parallax: drifts up as the page scrolls past. Scroll effects have no timing.
       return {
         trigger,
-        from: { y: 0 },
-        to: { y: -80 },
-        transition: { type: 'tween', duration: 0, ease: 'linear' },
+        from: { y: 40 },
+        to: { y: -40 },
         scroll: { offset: ['start end', 'end start'], range: [0, 1] },
       };
   }
@@ -197,10 +199,7 @@ function defaultEffect(trigger: Trigger): Animation {
 
 /** Triggers that can still be added next to the ones a node already has. */
 export function availableTriggers(existing: readonly Animation[], all: readonly Trigger[]) {
-  // Scroll-linked effects are not built yet.
-  return all.filter(
-    (t) => t !== 'scroll' && existing.every((a) => canCombineTriggers(a.trigger, t)),
-  );
+  return all.filter((t) => existing.every((a) => canCombineTriggers(a.trigger, t)));
 }
 
 /** The open route lives in the URL hash (`#/pricing`) so a reload stays on the same page. */
@@ -253,6 +252,18 @@ export const useStudio = create<StudioState>((set, get) => {
       files.filter((f) => !inChain.has(f.fileId)).map((f) => api.file(f.fileId).catch(() => null)),
     );
     const next = [...chain, ...extra.filter((f): f is OutlineFile => f !== null)];
+    // Something else was selected while the outline loaded: that choice is newer than the
+    // one this refresh started with, so it is the one to keep (a click right after an undo).
+    if (get().selection !== selection) {
+      const now = get().selection;
+      const node = now ? locate(next, now.id)?.node : undefined;
+      set({
+        files: next,
+        selection: now && node ? { id: node.id, file: now.file, jsxPath: node.jsxPath } : now,
+      });
+      void api.instances().then((instances) => set({ instances }));
+      return;
+    }
     let nextSelection: Selection | null = null;
     if (selection) {
       const node =
@@ -501,6 +512,11 @@ export const useStudio = create<StudioState>((set, get) => {
     setTransition: (_key, index, transition) => {
       const effect = selectedEffects(get())[index];
       if (effect) editEffect({ ...effect, transition });
+    },
+
+    setScrollOffset: (index, offset) => {
+      const effect = selectedEffects(get())[index];
+      if (effect?.scroll) editEffect({ ...effect, scroll: { ...effect.scroll, offset } });
     },
 
     setTrigger: (index, trigger) => {

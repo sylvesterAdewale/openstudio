@@ -49,8 +49,10 @@ export function EffectsSection({
   const direct = component
     ? []
     : availableTriggers(effects, TRIGGERS).filter(
-        (t) => !inStagger || t === 'hover' || t === 'press',
+        (t) => t !== 'scroll' && (!inStagger || t === 'hover' || t === 'press'),
       );
+  // A scroll effect always wraps the element in ScrollEffect, so it is asked about first.
+  const scrollable = !inStagger && !effects.some((e) => e.trigger === 'scroll');
   // Triggers that can only be added by wrapping the element in a motion layer (task 2.7).
   const hasEntrance = effects.some((e) => e.trigger === 'appear' || e.trigger === 'inView');
   const hasLoop = effects.some((e) => e.trigger === 'loop');
@@ -63,7 +65,7 @@ export function EffectsSection({
         : hasEntrance && !hasLoop && !effects.some((e) => e.stagger)
           ? ['loop']
           : [];
-  const addable = [...direct, ...layered];
+  const addable: Trigger[] = [...direct, ...layered, ...(scrollable ? (['scroll'] as const) : [])];
 
   return (
     <Section
@@ -79,7 +81,7 @@ export function EffectsSection({
       {picking && (
         <div className="grid grid-cols-3 gap-1">
           {addable.map((trigger) => {
-            const needsLayer = layered.includes(trigger);
+            const needsLayer = layered.includes(trigger) || trigger === 'scroll';
             return (
               <button
                 key={trigger}
@@ -109,20 +111,24 @@ export function EffectsSection({
           aria-label="Wrap in a motion layer"
           className="flex flex-col gap-2 rounded-control bg-control p-2"
         >
-          <p className="font-medium">Wrap in a motion layer?</p>
+          <p className="font-medium">
+            {layering === 'scroll' ? 'Wrap in a scroll effect?' : 'Wrap in a motion layer?'}
+          </p>
           <p className="text-fg-2">
-            {component
-              ? 'A component cannot be animated directly. A <motion.div> around it will carry the effect.'
-              : layering === 'loop'
-                ? 'An entrance and a loop animate the same values. The entrance moves to a <motion.div> around this element, and the element keeps the loop.'
-                : 'An entrance and a loop animate the same values. A <motion.div> around this element takes the entrance, and the element keeps its loop.'}{' '}
+            {layering === 'scroll'
+              ? 'Scroll effects run in a small client component. A <ScrollEffect> around this element carries it, and components/openstudio/ScrollEffect.tsx is added to the project once.'
+              : component
+                ? 'A component cannot be animated directly. A <motion.div> around it will carry the effect.'
+                : layering === 'loop'
+                  ? 'An entrance and a loop animate the same values. The entrance moves to a <motion.div> around this element, and the element keeps the loop.'
+                  : 'An entrance and a loop animate the same values. A <motion.div> around this element takes the entrance, and the element keeps its loop.'}{' '}
             This adds one element to the page.
           </p>
           <div className="flex gap-1">
             <button
               type="button"
               onClick={() => {
-                addEffect(nodeId, layering, true);
+                addEffect(nodeId, layering, layering !== 'scroll');
                 setLayering(null);
               }}
               className="h-7 rounded-control bg-accent px-2 font-medium text-on-accent"
@@ -309,7 +315,7 @@ function EffectEditor({
   const setStates = useStudio((s) => s.setStates);
   // Gestures animate from wherever the element is; only entrances and loops have a start.
   const isEntrance = effect.trigger === 'appear' || effect.trigger === 'inView';
-  const hasStart = isEntrance || effect.trigger === 'loop';
+  const hasStart = isEntrance || effect.trigger === 'loop' || effect.trigger === 'scroll';
   const set = (next: Transition) => setTransition(nodeId, index, next);
   const userPresets = useStudio((s) => s.userPresets);
   const problems = useStudio((s) => s.presetProblems);
@@ -374,6 +380,9 @@ function EffectEditor({
           </IconButton>
         </PropRow>
 
+        {effect.trigger === 'scroll' && shown.scroll && (
+          <ScrollRows index={index} offset={shown.scroll.offset} />
+        )}
         {effect.trigger !== 'scroll' && !transition && (
           <button
             type="button"
@@ -504,6 +513,46 @@ function MotionCode({ nodeId }: { nodeId: string }) {
     >
       {lines.join('\n')}
     </pre>
+  );
+}
+
+/** Where a scroll effect starts and ends: an edge of the element meeting an edge of the view. */
+const SCROLL_EDGES = [
+  { value: 'start end', label: 'Enters the view' },
+  { value: 'start center', label: 'Top reaches the middle' },
+  { value: 'start start', label: 'Top reaches the top' },
+  { value: 'center center', label: 'Centred in the view' },
+  { value: 'end end', label: 'Bottom reaches the bottom' },
+  { value: 'end center', label: 'Bottom reaches the middle' },
+  { value: 'end start', label: 'Leaves the view' },
+] as const;
+
+function ScrollRows({ index, offset }: { index: number; offset: [string, string] }) {
+  const setScrollOffset = useStudio((s) => s.setScrollOffset);
+  // A hand-written edge that is not in the list is kept and shown as it is.
+  const options = (current: string) => [
+    ...SCROLL_EDGES,
+    ...(SCROLL_EDGES.some((e) => e.value === current) ? [] : [{ value: current, label: current }]),
+  ];
+  return (
+    <>
+      <PropRow label="Starts">
+        <InlineSelect
+          label="Scroll effect starts when"
+          value={offset[0]}
+          options={options(offset[0])}
+          onChange={(start) => setScrollOffset(index, [start, offset[1]])}
+        />
+      </PropRow>
+      <PropRow label="Ends">
+        <InlineSelect
+          label="Scroll effect ends when"
+          value={offset[1]}
+          options={options(offset[1])}
+          onChange={(end) => setScrollOffset(index, [offset[0], end])}
+        />
+      </PropRow>
+    </>
   );
 }
 

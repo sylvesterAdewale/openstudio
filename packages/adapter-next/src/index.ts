@@ -9,6 +9,7 @@ export {
   type ReadResult,
 } from './motion.js';
 export { instrument, type Instrumented } from './instrument.js';
+export { SCROLL_COMPONENT, SCROLL_FILE, scrollImport } from './scroll.js';
 export {
   addPresetSplice,
   newPresetsFile,

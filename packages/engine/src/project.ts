@@ -1,6 +1,7 @@
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { diffSplice, tidy } from './format.js';
+import { SCROLL_EFFECT_SOURCE } from './scroll-file.js';
 import {
   applySplices,
   TRIGGER_GROUP,
@@ -33,10 +34,13 @@ import {
   fileIdFor,
   findByPath,
   findByStart,
+  findParent,
   hashContent,
   parseSource,
   readAnimations,
   resolveWritable,
+  SCROLL_COMPONENT,
+  SCROLL_FILE,
   setAnimation,
   staggerTargets,
   printNewNode,
@@ -182,6 +186,7 @@ export class Project {
     if (!file) return this.rejected(id, reject('stale-target', 'Unknown file, select again'));
 
     const tree = await this.fresh(file);
+    tree.preferredQuote = await preferredQuote(this.root, file);
     if (op.kind === 'setAnimation' && op.layer) return this.motionLayer(id, file, tree, op);
     let snippet: string | undefined;
     if (op.kind === 'insert') {
@@ -193,7 +198,16 @@ export class Project {
       const parentIndent = parent ? parent.range.start - lineStart : 0;
       snippet = await formatSnippet(this.root, file, op.node, parentIndent + 2);
     }
-    let splices = applyOp(tree, op, { snippet });
+    // A scroll effect needs the shared ScrollEffect component; it is written once.
+    let scrollFile: string | undefined;
+    if (op.kind === 'setAnimation' && op.animation?.trigger === 'scroll') {
+      const ensured = await this.ensureScrollFile();
+      if (isRejection(ensured)) return this.rejected(id, ensured);
+      scrollFile = ensured;
+    }
+    let splices = applyOp(tree, op, { snippet, scrollFile });
+    const scrollOp =
+      op.kind === 'setAnimation' && (op.animation?.trigger === 'scroll' || op.trigger === 'scroll');
     if (isRejection(splices)) return this.rejected(id, splices);
 
     // A stale ref's offset belongs to an older version of the file. Find where its node is
@@ -216,16 +230,24 @@ export class Project {
     ) {
       // Animation props are written as a block, so the tag is always laid out afresh:
       // adding effects spreads it over lines, and removing them brings it back to one.
+      // Changing a scroll effect edits the ScrollEffect wrapper's props: lay out that tag.
+      const edited = findByStart(tree, editedStart);
+      const around = scrollOp && edited ? findParent(tree, edited) : undefined;
+      const layoutStart =
+        around?.name === SCROLL_COMPONENT && op.kind === 'setAnimation' && op.animation
+          ? around.range.start
+          : editedStart;
       splices = await tidy(
         this.root,
         file,
         tree.code,
         splices,
-        editedStart,
+        layoutStart,
         op.kind === 'setAnimation',
       );
-      // A stagger also rewrites the children it animates: lay out each one it touched.
-      if (op.kind === 'setAnimation') {
+      // A stagger also rewrites the children it animates: lay out each one it touched. A
+      // scroll effect wraps the element instead, so its children are only moved, not edited.
+      if (op.kind === 'setAnimation' && !scrollOp) {
         const edited = findByStart(tree, editedStart);
         for (const child of edited ? staggerTargets(edited) : []) {
           const tagEnd = child.innerRange?.start ?? child.range.end;
@@ -237,6 +259,33 @@ export class Project {
       }
     }
     const reply = await this.write(id, file, tree.contentHash, splices, located);
+    if (reply.type === 'applied' && op.kind === 'setAnimation' && scrollOp) {
+      // The selection stays on the element, where a scroll effect is read and edited. A wrap
+      // puts ScrollEffect at the element's old path with the element inside it; an unwrap
+      // puts the element back at the wrapper's path. Offsets cannot say this: the edit is
+      // one splice that the old offset falls inside.
+      const after = this.trees.get(file)!;
+      const at = findByPath(after, op.target.jsxPath);
+      const element =
+        at?.name === SCROLL_COMPONENT
+          ? at.children[0]
+          : op.animation === null
+            ? findByPath(after, op.target.jsxPath.slice(0, -1))
+            : at;
+      if (element) {
+        reply.remapped = [
+          {
+            from: op.target,
+            to: {
+              fileId: after.fileId,
+              start: element.range.start,
+              jsxPath: element.jsxPath,
+              contentHash: after.contentHash,
+            },
+          },
+        ];
+      }
+    }
     if (reply.type === 'applied' && op.kind === 'move') {
       // The moved node's old offset maps to nothing useful. It is now the child at
       // `index` of the (re-mapped) parent, so report that instead.
@@ -334,6 +383,7 @@ export class Project {
       }
       code = applySplices(code, splices).code;
       current_ = parseSource(file, code);
+      if (tree.preferredQuote) current_.preferredQuote = tree.preferredQuote;
       if (current_.syntaxError) return reject('would-not-parse', 'The edit would break the file');
       return splices;
     };
@@ -401,6 +451,29 @@ export class Project {
       ];
     }
     return reply;
+  }
+
+  /**
+   * Writes `components/openstudio/ScrollEffect.tsx` (under `src/` when the app lives there)
+   * if it is not there yet, and returns its path. It is never overwritten and is not part
+   * of undo: it is shared by every scroll effect in the project.
+   */
+  private async ensureScrollFile(): Promise<string | Rejection> {
+    const base = this.files().some((f) => f.startsWith('src/app/')) ? 'src/' : '';
+    const file = `${base}${SCROLL_FILE}`;
+    if (this.trees.has(file)) return file;
+    const full = resolveWritable(this.root, file);
+    if (typeof full !== 'string') return full;
+    try {
+      await mkdir(path.dirname(full), { recursive: true });
+      await writeFile(full, SCROLL_EFFECT_SOURCE, { flag: 'wx' });
+      this.ownWrites.set(file, hashContent(SCROLL_EFFECT_SOURCE));
+    } catch (error) {
+      // Already there (written by hand, or by another session): use it as it is.
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    }
+    await this.load(file);
+    return file;
   }
 
   undo(id: string): Promise<Reply> {
@@ -731,6 +804,17 @@ function refsOf(op: EditOp): NodeRef[] {
   if ('parent' in op) refs.push(op.parent);
   if ('targets' in op) refs.push(...op.targets);
   return refs;
+}
+
+/** The quote the project's Prettier config prefers, for imports in a file that has none. */
+async function preferredQuote(root: string, file: string): Promise<"'" | '"'> {
+  try {
+    const prettier = await import('prettier');
+    const config = await prettier.resolveConfig(path.join(root, file));
+    return config?.singleQuote ? "'" : '"';
+  } catch {
+    return '"';
+  }
 }
 
 /** A preset as source, formatted with the project's Prettier config to sit one level in. */

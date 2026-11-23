@@ -51,6 +51,11 @@ export type NextSourceTree = Omit<SourceTree, 'components'> & {
   /** End of the last import declaration, or of the directives, or 0. */
   importInsertPos: number;
   hasImports: boolean;
+  /**
+   * The quote the project's formatter prefers, set by the engine from its Prettier config.
+   * New imports copy the file's own imports; this is only for a file that has none.
+   */
+  preferredQuote?: "'" | '"';
   /** Local name -> where it was imported from. `imported` is `default`, `*` or a name. */
   importMap: Map<string, { source: string; imported: string }>;
   /** Exported name (or `default`) -> local name. */

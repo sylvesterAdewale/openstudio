@@ -183,6 +183,17 @@ try {
   });
   await add('section', 'Text', 'p', { txt: 'Built with OpenStudio' });
 
+  // A scroll effect on the hero: the build below type-checks the generated ScrollEffect.tsx.
+  await page.locator('[data-layer="section"]').first().click();
+  await page.getByRole('tab', { name: 'Animate', exact: true }).click();
+  await act('scroll effect on the hero', async () => {
+    await page.getByRole('button', { name: 'Add effect' }).click();
+    await page.getByRole('button', { name: /^Scroll/ }).click();
+    await page.getByRole('button', { name: 'Wrap and add Scroll' }).click();
+  });
+  await page.getByRole('tab', { name: 'Design', exact: true }).click();
+  check('the hero is wrapped in ScrollEffect', /<ScrollEffect\b/.test(source()));
+
   // ---- what did the studio produce? ----
   console.log(
     `Result: ${actions} edits through the UI in ${Math.round((Date.now() - started) / 1000)} s`,
@@ -224,10 +235,16 @@ try {
   const config = (await prettier.resolveConfig(pageFile)) ?? {};
   const formatted = await prettier.format(code, { ...config, parser: 'typescript' });
   const longest = Math.max(...code.split('\n').map((l) => l.length));
+  // On a difference, say where: the first line that Prettier would write differently.
+  const ours = code.split('\n');
+  const theirs = formatted.split('\n');
+  const at = ours.findIndex((line, i) => line !== theirs[i]);
   check(
     'Prettier accepts the file exactly as the studio wrote it',
     formatted === code,
-    `longest line ${longest} characters, project limit ${config.printWidth ?? 80}`,
+    formatted === code
+      ? `longest line ${longest} characters, project limit ${config.printWidth ?? 80}`
+      : `line ${at + 1} is ${JSON.stringify(ours[at])}, Prettier writes ${JSON.stringify(theirs[at])}`,
   );
 } catch (error) {
   failed = true;

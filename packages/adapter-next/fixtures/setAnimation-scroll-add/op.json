@@ -1,0 +1,29 @@
+{
+  "kind": "setAnimation",
+  "target": {
+    "jsxPath": [
+      0,
+      0,
+      1
+    ]
+  },
+  "animation": {
+    "trigger": "scroll",
+    "from": {
+      "y": 40
+    },
+    "to": {
+      "y": -40
+    },
+    "scroll": {
+      "offset": [
+        "start end",
+        "end start"
+      ],
+      "range": [
+        0,
+        1
+      ]
+    }
+  }
+}

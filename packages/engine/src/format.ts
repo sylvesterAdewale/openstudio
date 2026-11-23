@@ -149,7 +149,16 @@ export async function tidy(
       if (s.start < nodeStart) before.push(s);
       shift += s.text.length - (s.end - s.start);
     }
-    return [...before, { start: nodeStart, end: extra.end - shift, text: extra.text }, ...after];
+    const region = { start: nodeStart, end: extra.end - shift, text: extra.text };
+    // An edit that replaces the whole element (a wrap) reaches past the re-wrapped region,
+    // so the pieces above no longer line up. Then the result is one splice from the diff.
+    const pieces = [...before, region, ...after];
+    const ordered = [...pieces].sort((a, b) => a.start - b.start);
+    const consistent =
+      region.end >= region.start &&
+      ordered.every((s, i) => i === 0 || s.start >= ordered[i - 1]!.end) &&
+      applySplices(code, pieces).code === final;
+    return consistent ? pieces : diffSplice(code, final);
   } catch {
     return splices;
   }
