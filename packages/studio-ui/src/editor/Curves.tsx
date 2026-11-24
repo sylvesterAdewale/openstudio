@@ -1,6 +1,7 @@
 import { springGeneratorOptions, type CubicBezier } from '@openstudio/core';
 import { anticipate, spring } from 'motion';
 import { useMemo, useRef, useState, type PointerEvent } from 'react';
+import { holdEffectWrites } from '../store.js';
 
 // Plot area in SVG units. The graph is drawn at the panel's width.
 const W = 216;
@@ -56,6 +57,7 @@ export function BezierGraph({
       e.preventDefault();
       e.currentTarget.setPointerCapture(e.pointerId);
       setFrozen(range);
+      holdEffectWrites(true);
     },
     onPointerMove(e: PointerEvent<SVGCircleElement>) {
       if (!e.currentTarget.hasPointerCapture(e.pointerId) || !svg.current) return;
@@ -71,6 +73,7 @@ export function BezierGraph({
     onPointerUp(e: PointerEvent<SVGCircleElement>) {
       e.currentTarget.releasePointerCapture(e.pointerId);
       setFrozen(null);
+      holdEffectWrites(false);
     },
   });
 

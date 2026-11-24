@@ -1,7 +1,7 @@
 import { staggerDelay, type Animation, type Transition } from '@openstudio/core';
 import type { OutlineFile, OutlineNode } from '@openstudio/engine';
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { selectedEffects, useStudio } from '../store.js';
+import { holdEffectWrites, selectedEffects, useStudio } from '../store.js';
 import { cx } from '../ui.js';
 
 /**
@@ -191,6 +191,7 @@ function TimelineRow({
     if (index === -1) return;
     drag.current = { grip, x, index, from: row.transition };
     onDragging(true);
+    holdEffectWrites(true);
   };
   const last = useRef<string>('');
   const move = (e: ReactPointerEvent) => {
@@ -224,7 +225,10 @@ function TimelineRow({
     e.stopPropagation();
     last.current = '';
     (e.currentTarget as HTMLElement).releasePointerCapture?.(e.pointerId);
-    if (drag.current) onDragging(false);
+    if (drag.current) {
+      onDragging(false);
+      holdEffectWrites(false);
+    }
     drag.current = null;
   };
 

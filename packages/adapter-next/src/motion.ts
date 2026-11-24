@@ -83,6 +83,36 @@ const str = (s: string) => JSON.stringify(s);
 const obj = (entries: [string, string][]) =>
   entries.length === 0 ? '{}' : `{ ${entries.map(([k, v]) => `${k}: ${v}`).join(', ')} }`;
 
+/** `blur(0px)`: no blur to see, but the browser keeps a filter layer for it. */
+const ZERO_BLUR = /^blur\(\s*0(px)?\s*\)$/;
+
+/**
+ * An end state, plus Motion's `transitionEnd` clean-up when `ends` and it ends at a zero
+ * blur: the filter is then removed once the animation finishes, so the element looks exactly
+ * as it does with no effect (found by the screenshot tests; decided 2026-11-24).
+ */
+function endEntries(keyframe: Keyframe, ends: boolean): [string, string][] {
+  const entries = keyframeEntries(keyframe);
+  if (!ends || !ZERO_BLUR.test(String(keyframe.filter ?? ''))) return entries;
+  return [...entries, ['transitionEnd', obj([['filter', str('none')]])]];
+}
+
+/**
+ * The reverse, reading an end state back: the one `transitionEnd` the codegen writes is part
+ * of the effect. Any other `transitionEnd` is not ours to interpret.
+ */
+function withoutCleanUp(value: unknown): unknown {
+  if (!isRecord(value) || value.transitionEnd === undefined) return value;
+  const { transitionEnd, ...rest } = value;
+  const ours =
+    isRecord(transitionEnd) &&
+    Object.keys(transitionEnd).length === 1 &&
+    transitionEnd.filter === 'none' &&
+    ZERO_BLUR.test(String(rest.filter ?? ''));
+  if (!ours) throw new NotLiteral();
+  return rest;
+}
+
 function keyframeEntries(keyframe: Keyframe): [string, string][] {
   return KEYFRAME_KEY_ORDER.flatMap((key): [string, string][] => {
     const value = keyframe[key];
@@ -130,14 +160,17 @@ export function motionProps(
   const out: [string, string][] = [];
   // A staggered entrance names its states; the children carry what the states are.
   const staggered = entrance?.stagger !== undefined;
-  const state = (name: string, keyframe: Keyframe) =>
-    staggered ? str(name) : obj(keyframeEntries(keyframe));
+  const state = (name: string, keyframe: Keyframe, ends: boolean) =>
+    staggered ? str(name) : obj(endEntries(keyframe, ends));
 
   if (staggered) out.push(['initial', str('hidden')]);
   else if (base?.from) out.push(['initial', obj(keyframeEntries(base.from))]);
-  if (entrance?.trigger === 'appear' || loop) out.push(['animate', state('visible', base!.to)]);
+  // An entrance ends, so it cleans up after itself; a loop never ends.
+  if (entrance?.trigger === 'appear' || loop) {
+    out.push(['animate', state('visible', base!.to, entrance !== undefined)]);
+  }
   if (entrance?.trigger === 'inView') {
-    out.push(['whileInView', state('visible', entrance.to)]);
+    out.push(['whileInView', state('visible', entrance.to, true)]);
     if (entrance.viewport) {
       const { once, amount, margin } = entrance.viewport;
       out.push([
@@ -165,7 +198,7 @@ export function motionProps(
         [
           'visible',
           obj([
-            ...keyframeEntries(parent.to),
+            ...endEntries(parent.to, true),
             ['transition', obj(transitionEntries(parent.transition!))],
           ]),
         ],
@@ -377,7 +410,7 @@ function readOwnAnimations(tree: NextSourceTree, node: NextNode): ReadResult {
       effects.push({
         trigger: 'inView',
         ...from,
-        to: whileInView,
+        to: withoutCleanUp(whileInView),
         transition: t.transition,
         ...view,
       } as Animation);
@@ -388,7 +421,7 @@ function readOwnAnimations(tree: NextSourceTree, node: NextNode): ReadResult {
         effects.push({
           trigger: 'appear',
           ...from,
-          to: animate,
+          to: withoutCleanUp(animate),
           transition: t.transition,
         } as Animation);
       } else {
@@ -506,7 +539,7 @@ function asStaggerChild(v: unknown) {
   if (!isRecord(v) || !keysAre(v, ['hidden', 'visible'])) throw new NotLiteral();
   const { hidden, visible } = v;
   if (!isRecord(hidden) || !isRecord(visible)) throw new NotLiteral();
-  const { transition, ...to } = visible;
+  const { transition, ...to } = withoutCleanUp(visible) as Record<string, unknown>;
   const t = toTransition(transition);
   if (t.repeat !== undefined) throw new NotLiteral();
   return { from: hidden, to, transition: t.transition };

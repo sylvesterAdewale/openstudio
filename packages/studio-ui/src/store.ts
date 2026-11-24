@@ -239,7 +239,8 @@ function editEffect(next: Animation): void {
       .run({ kind: 'setAnimation', animation: next })
       .finally(() => useStudio.setState({ effectDraft: null }));
   };
-  draftTimer = setTimeout(() => void pendingWrite?.(), 150);
+  // While a pointer holds a handle, nothing is written: one drag is one write, however slow.
+  if (!holding) draftTimer = setTimeout(() => void pendingWrite?.(), 150);
 }
 
 /** The edit still waiting for its 150 ms of stillness, if any. */
@@ -252,6 +253,18 @@ let pendingWrite: (() => Promise<void>) | undefined;
 async function flushPendingWrite(): Promise<void> {
   clearTimeout(draftTimer);
   await pendingWrite?.();
+}
+
+let holding = false;
+/**
+ * A drag on a Timeline bar or a curve handle: `true` when the pointer goes down, `false` when
+ * it is released. In between, edits show and replay at once but are not written; the release
+ * writes the last one. A drag that pauses mid-way is still one edit and one undo step.
+ */
+export function holdEffectWrites(on: boolean): void {
+  holding = on;
+  if (on) clearTimeout(draftTimer);
+  else void flushPendingWrite();
 }
 let connection: Connection | undefined;
 let noticeTimer: ReturnType<typeof setTimeout> | undefined;
