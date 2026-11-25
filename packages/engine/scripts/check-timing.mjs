@@ -10,7 +10,12 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
-import { BUILT_IN_PRESETS, bezierEasing, springGeneratorOptions } from '@openstudio/core';
+import {
+  BUILT_IN_PRESETS,
+  bezierEasing,
+  springGeneratorOptions,
+  staggerDelay,
+} from '@openstudio/core';
 import { motionProps } from '@openstudio/next';
 import { startEngine } from '../dist/index.js';
 import { prepareFixture } from '../../../scripts/fixture.mjs';
@@ -40,6 +45,28 @@ const TIMED = BUILT_IN_PRESETS.filter((p) =>
       : p.animation,
 }));
 const GESTURES = BUILT_IN_PRESETS.filter((p) => ['hover', 'press'].includes(p.animation.trigger));
+const STAGGER = {
+  ...BUILT_IN_PRESETS.find((p) => p.id === 'fade-up').animation,
+  trigger: 'appear',
+  viewport: undefined,
+  stagger: { each: 0.15 },
+};
+const STAGGER_FORMS = [
+  { form: 'client', client: true, label: 'delayChildren: stagger()' },
+  { form: 'server', client: false, label: 'staggerChildren' },
+];
+const CHILDREN = 3;
+const attrs = (props) => props.map(([name, value]) => `${name}={${value}}`).join(' ');
+const staggerBlock = ({ form, client }) =>
+  `<motion.div data-stagger="${form}" className="flex gap-4" ${attrs(motionProps([STAGGER], { client }))}>` +
+  Array.from(
+    { length: CHILDREN },
+    (_, i) =>
+      `<motion.div data-preset="stagger-${form}-${i}" className="size-16 bg-black" ${attrs(
+        motionProps([], { client, staggerChild: STAGGER }),
+      )} />`,
+  ).join('') +
+  '</motion.div>';
 const element = (p) =>
   `<motion.div data-preset="${p.id}" className="size-16 bg-black" ${motionProps([p.animation])
     .map(([name, value]) => `${name}={${value}}`)
@@ -49,7 +76,7 @@ writeFileSync(
   path.join(root, 'app/timing/page.tsx'),
   `'use client';
 
-import { motion } from 'motion/react';
+import { motion, stagger } from 'motion/react';
 import { useState } from 'react';
 
 export default function Timing() {
@@ -61,6 +88,7 @@ export default function Timing() {
       {run && (
         <>
           ${TIMED.map(element).join('\n          ')}
+          ${STAGGER_FORMS.map(staggerBlock).join('\n          ')}
         </>
       )}
     </main>
@@ -109,7 +137,13 @@ try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   await page.goto(`${engine.origin}/timing`);
   await page.locator('#start').waitFor({ timeout: 90000 });
-  await page.waitForTimeout(1500); // let hydration and the dev overlay settle
+  // Let hydration and the dev overlay settle. A Motion version the dev server has not seen
+  // compiles longer and can reload the page once more after the button first shows, so wait
+  // until the page has been still (no navigation) for two seconds.
+  let lastLoad = Date.now();
+  page.on('load', () => (lastLoad = Date.now()));
+  while (Date.now() - lastLoad < 2000) await page.waitForTimeout(250);
+  await page.locator('#start').waitFor({ timeout: 90000 });
 
   // Sample every element on every frame from the click, for as long as the longest effect.
   const longest = Math.max(
@@ -163,32 +197,34 @@ try {
   // the sample was taken: a fraction of the effect, at least one frame, at most 35 ms.
   const slackFor = (duration) => Math.max(0.017, Math.min(0.035, 0.06 * duration));
   /** Compares the samples of one effect, whose clock started at `first` (ms), with Motion. */
-  const judge = (preset, rows, mounted) => {
-    const effect = preset.animation;
-    if (rows.length === 0) return ['the element did not render'];
+  /**
+   * When Motion really started: a frame or more after the element mounted, depending on how
+   * busy the page is. Take the property that travels furthest, find when it has gone 2% of the
+   * way, and subtract how long Motion's curve takes to go 2%.
+   */
+  const startOf = (effect, rows, mounted) => {
     const keys = Object.keys(effect.to).filter((k) => k in TOL);
-    // When Motion really started: a frame or more after the element mounted, depending on
-    // how busy the page is. Take the property that travels furthest, find when it has gone 2%
-    // of the way, and subtract how long Motion's curve takes to go 2%.
     const lead = keys
       .map((key) => ({
         key,
         travel: Math.abs(expected(effect, key, 1e9) - expected(effect, key, 0)),
       }))
       .sort((a, b) => b.travel - a.travel)[0];
-    let first = mounted;
-    if (lead && lead.travel > 0) {
-      const base = expected(effect, lead.key, 0);
-      const moved = rows.find((r) => Math.abs(r[lead.key] - base) > 0.02 * lead.travel);
-      let reach = 0;
-      while (
-        reach < 5 &&
-        Math.abs(expected(effect, lead.key, reach) - base) <= 0.02 * lead.travel
-      ) {
-        reach += 0.001;
-      }
-      if (moved) first = Math.max(mounted, moved.t - reach * 1000);
+    if (!lead || lead.travel === 0) return mounted;
+    const base = expected(effect, lead.key, 0);
+    const moved = rows.find((r) => Math.abs(r[lead.key] - base) > 0.02 * lead.travel);
+    let reach = 0;
+    while (reach < 5 && Math.abs(expected(effect, lead.key, reach) - base) <= 0.02 * lead.travel) {
+      reach += 0.001;
     }
+    return moved ? Math.max(mounted, moved.t - reach * 1000) : mounted;
+  };
+  /** With `fixed`, `mounted` is the effect's known start and is not estimated again. */
+  const judge = (preset, rows, mounted, fixed = false) => {
+    const effect = preset.animation;
+    if (rows.length === 0) return ['the element did not render'];
+    const keys = Object.keys(effect.to).filter((k) => k in TOL);
+    const first = fixed ? mounted : startOf(effect, rows, mounted);
     const at = (seconds) => {
       const target = first + seconds * 1000;
       return rows.reduce((best, r) =>
@@ -263,19 +299,61 @@ try {
   // Entrances are measured up to three times and a preset passes on its best attempt. A
   // timing bug fails every attempt; frames dropped while the dev server is busy (the first
   // run after a cold start) do not repeat.
-  const result = new Map(TIMED.map((p) => [p.id, { misses: ['not measured'], attempt: 0 }]));
+  const result = new Map(
+    [...TIMED.map((p) => p.id), ...STAGGER_FORMS.map((f) => `stagger-${f.form}`)].map((id) => [
+      id,
+      { misses: ['not measured'], attempt: 0 },
+    ]),
+  );
+  /** Each child starts one stagger step after the one before; the first child sets the clock. */
+  const judgeStagger = (form, out) => {
+    const rows = (i) => out[`stagger-${form}-${i}`] ?? [];
+    if (rows(0).length === 0) return ['the children did not render'];
+    const start = startOf(STAGGER, rows(0), rows(0)[0].t);
+    const misses = [];
+    for (let i = 0; i < CHILDREN; i++) {
+      const offset = staggerDelay(i, CHILDREN, STAGGER.stagger);
+      const effect = {
+        ...STAGGER,
+        stagger: undefined,
+        transition: { ...STAGGER.transition, delay: offset },
+      };
+      misses.push(
+        ...judge({ name: `child ${i + 1}`, animation: effect }, rows(i), start, true).map(
+          (m) => `child ${i + 1}: ${m}`,
+        ),
+      );
+    }
+    return misses;
+  };
+  // One run first, not judged: the first animations after the page compiles drop frames.
+  await sampleEntrances();
   for (let attempt = 1; attempt <= 3; attempt++) {
     const open = TIMED.filter((p) => result.get(p.id).misses.length > 0);
-    if (open.length === 0) break;
+    const openForms = STAGGER_FORMS.filter(
+      (f) => result.get(`stagger-${f.form}`).misses.length > 0,
+    );
+    if (open.length === 0 && openForms.length === 0) break;
     const samples = await sampleEntrances();
     for (const preset of open) {
       const rows = samples.out[preset.id] ?? [];
       result.set(preset.id, { misses: judge(preset, rows, rows[0]?.t ?? 0), attempt });
     }
+    for (const { form } of openForms) {
+      result.set(`stagger-${form}`, { misses: judgeStagger(form, samples.out), attempt });
+    }
   }
   for (const preset of TIMED) {
     const { misses, attempt } = result.get(preset.id);
     report(preset, misses, attempt > 1 ? ` (attempt ${attempt} of 3)` : '');
+  }
+  for (const { form, label } of STAGGER_FORMS) {
+    const { misses, attempt } = result.get(`stagger-${form}`);
+    check(
+      `Stagger (${label}): each of ${CHILDREN} children starts ${STAGGER.stagger.each}s after the last and follows the spring${attempt > 1 ? ` (attempt ${attempt} of 3)` : ''}`,
+      misses.length === 0,
+      misses.slice(0, 3).join('; '),
+    );
   }
 
   // Gestures: the clock starts at the pointer event, which the page records.

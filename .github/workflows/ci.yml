@@ -30,3 +30,29 @@ jobs:
       - run: pnpm test:studio
       - run: pnpm test:soak
       - run: pnpm dogfood
+
+  # The Motion version matrix (task 2.27): the code OpenStudio writes, run with the oldest
+  # supported Motion (12.34.5, decided 2026-11-25: the first release where stagger works and
+  # fade-ins end without a one-frame blink) and with the latest. The checks install Motion as
+  # it was on its release day into their own copy of the app (OPENSTUDIO_MOTION); the
+  # lockfile is not touched.
+  motion:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        motion: ['12.34.5', 'latest']
+    env:
+      OPENSTUDIO_MOTION: ${{ matrix.motion }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm test:timing
+      - run: pnpm test:screens
+      - run: pnpm test:studio

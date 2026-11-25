@@ -515,16 +515,29 @@ try {
   // Every frame reloads; wait until all have started before going on (a page torn down
   // mid-start raises a Next.js router error).
   const framesReady = () =>
-    page.waitForFunction(
-      () =>
-        Array.from(document.querySelectorAll('iframe')).every(
-          (f) =>
-            f.contentDocument?.readyState === 'complete' &&
-            f.contentDocument.querySelector('main[data-os]'),
-        ),
-      null,
-      { timeout: 60000 },
-    );
+    page
+      .waitForFunction(
+        () =>
+          Array.from(document.querySelectorAll('iframe')).every(
+            (f) =>
+              f.contentDocument?.readyState === 'complete' &&
+              f.contentDocument.querySelector('main[data-os]'),
+          ),
+        null,
+        { timeout: 60000 },
+      )
+      .catch(async (error) => {
+        // Say which frame did not get there, and what it shows instead.
+        const states = await page.evaluate(() =>
+          Array.from(document.querySelectorAll('iframe')).map(
+            (f) =>
+              `${f.title}: ${f.contentDocument?.readyState ?? 'no document'}, ${
+                f.contentDocument?.querySelector('main[data-os]') ? 'page' : 'no page'
+              }, "${(f.contentDocument?.body?.innerText ?? '').slice(0, 80).replace(/\s+/g, ' ')}"`,
+          ),
+        );
+        throw new Error(`frames not ready: ${states.join(' | ')}`, { cause: error });
+      });
   await framesReady();
   await page.waitForTimeout(1000);
   await page.getByRole('button', { name: 'Preview reduced motion' }).click();

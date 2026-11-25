@@ -174,6 +174,19 @@ export function Canvas() {
   const attach = (frame: (typeof FRAMES)[number], iframe: HTMLIFrameElement) => {
     const doc = iframe.contentDocument;
     if (!doc) return;
+    // A frame that loaded while the dev server was still compiling a change (a new file, a
+    // changed layout) can get Next.js's 500 page, and would keep showing it. Load it again,
+    // a moment later, a few times at most.
+    if (doc.documentElement.innerHTML.includes('"statusCode":500')) {
+      const tries = Number(iframe.dataset.retries ?? 0);
+      if (tries < 3) {
+        iframe.dataset.retries = String(tries + 1);
+        setTimeout(() => iframe.contentWindow?.location.reload(), 1500);
+        return;
+      }
+    } else {
+      delete iframe.dataset.retries;
+    }
     ensureMotion(doc);
     // Elements in the frame belong to the frame's own realm, so `instanceof Element` from
     // this window is false for them (ADR-004). Check for the method instead.

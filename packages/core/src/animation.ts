@@ -32,6 +32,14 @@ export const KeyframeSchema = z
   .strict();
 export type Keyframe = z.infer<typeof KeyframeSchema>;
 
+/**
+ * The oldest Motion that runs everything OpenStudio writes cleanly (decided 2026-11-25).
+ * Client-file stagger uses `delayChildren: stagger()` (from 12.22.0), and from 12.22.0 to
+ * 12.34.4 Motion blinks every fade-in to invisible for one frame as it ends; 12.34.5 fixes
+ * that. Measured with release-day installs. CI tests this version and the latest (task 2.27).
+ */
+export const MOTION_MIN_VERSION = '12.34.5';
+
 export const KEYFRAME_KEY_ORDER = [
   'opacity',
   'x',
