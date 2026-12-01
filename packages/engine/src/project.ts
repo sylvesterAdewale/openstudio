@@ -1,6 +1,6 @@
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { diffSplice, tidy } from './format.js';
+import { diffSplice, tidy, tidyMany } from './format.js';
 import { MOTION_PROVIDER_SOURCE } from './provider-file.js';
 import { SCROLL_EFFECT_SOURCE } from './scroll-file.js';
 import {
@@ -248,26 +248,24 @@ export class Project {
         around?.name === SCROLL_COMPONENT && op.kind === 'setAnimation' && op.animation
           ? around.range.start
           : editedStart;
-      splices = await tidy(
-        this.root,
-        file,
-        tree.code,
-        splices,
-        layoutStart,
-        op.kind === 'setAnimation',
-      );
-      // A stagger also rewrites the children it animates: lay out each one it touched. A
-      // scroll effect wraps the element instead, so its children are only moved, not edited.
-      if (op.kind === 'setAnimation' && !scrollOp) {
-        const edited = findByStart(tree, editedStart);
-        for (const child of edited ? staggerTargets(edited) : []) {
-          const tagEnd = child.innerRange?.start ?? child.range.end;
-          const touched = splices.some((s) => s.start < tagEnd && s.end > child.range.start);
-          if (touched) {
-            splices = await tidy(this.root, file, tree.code, splices, child.range.start, true);
-          }
-        }
-      }
+      // A stagger also rewrites the children it animates. A scroll effect wraps the element
+      // instead, so its children are only moved, not edited.
+      const raw = splices;
+      const children =
+        op.kind === 'setAnimation' && !scrollOp && edited
+          ? staggerTargets(edited).filter((child) => {
+              const tagEnd = child.innerRange?.start ?? child.range.end;
+              return raw.some((s) => s.start < tagEnd && s.end > child.range.start);
+            })
+          : [];
+      splices =
+        children.length > 0
+          ? // The element and every child it touched, laid out on the edited text.
+            await tidyMany(this.root, file, tree.code, raw, [
+              layoutStart,
+              ...children.map((c) => c.range.start),
+            ])
+          : await tidy(this.root, file, tree.code, raw, layoutStart, op.kind === 'setAnimation');
     }
     const reply = await this.write(id, file, tree.contentHash, splices, located);
     if (reply.type === 'applied' && op.kind === 'setAnimation' && scrollOp) {

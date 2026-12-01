@@ -111,6 +111,40 @@ async function rewrap(
 }
 
 /**
+ * Like `tidy`, for an edit that rewrote several elements (an effect and the children its
+ * stagger animates): each element at `nodeStarts` (offsets in `code`) gets its tag laid out
+ * afresh. It works on the edited text itself, last element first so the earlier ones do not
+ * move, and returns one splice for the whole change. Laying out one element at a time against
+ * the original text lost the later elements once an earlier one grew (found by dogfood).
+ */
+export async function tidyMany(
+  root: string,
+  file: string,
+  code: string,
+  splices: Splice[],
+  nodeStarts: number[],
+): Promise<Splice[]> {
+  try {
+    let edited = applySplices(code, splices).code;
+    const positions = [...new Set(nodeStarts.map((s) => mapOffset(s, splices)))].sort(
+      (a, b) => b - a,
+    );
+    for (const at of positions) {
+      const tree = parseSource(file, edited);
+      if (tree.syntaxError) return splices;
+      const node = findByStart(tree, at);
+      if (!node) continue;
+      const extra = await rewrap(root, file, edited, node, true);
+      if (extra) edited = applySplices(edited, [extra]).code;
+    }
+    if (parseSource(file, edited).syntaxError) return splices;
+    return diffSplice(code, edited);
+  } catch {
+    return splices;
+  }
+}
+
+/**
  * Given the splices of an edit to the node at `nodeStart`, returns splices that also
  * re-wrap that node if the edit left it too long. On any doubt the original splices come
  * back unchanged: tidying must never be the reason an edit fails.

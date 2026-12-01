@@ -17,13 +17,12 @@ import { create } from 'zustand';
 import type { View } from './canvas/coords.js';
 import { replay } from './canvas/preview.js';
 import { api, connect, hasToken, type Connection } from './engine.js';
+import { locate, locateByPath, reselect, type Located, type Selection } from './selection.js';
+export { locate, reselect, type Located, type Selection } from './selection.js';
 
 export type Breakpoint = 'desktop' | 'tablet' | 'phone';
 export type InspectorTab = 'design' | 'animate' | 'code';
 export type Status = 'offline' | 'connecting' | 'connected' | 'disconnected';
-
-/** A selected node. `file` + `jsxPath` survive edits; `id` does not, so both are kept. */
-export type Selection = { id: string; file: string; jsxPath: number[] };
 
 /** Ops as the UI writes them: the store fills in the target ref. */
 export type NodeOp =
@@ -112,47 +111,6 @@ type StudioState = {
   /** Plays the effect at `index` on the selected element, in the frames. */
   replayEffect(index: number): void;
 };
-
-export type Located = { node: OutlineNode; file: OutlineFile; parent: OutlineNode | null };
-
-/** Finds a node in the loaded outlines by DOM ID. */
-export function locate(files: readonly OutlineFile[], id: string): Located | undefined {
-  for (const file of files) {
-    const walk = (node: OutlineNode, parent: OutlineNode | null): Located | undefined => {
-      if (node.id === id) return { node, file, parent };
-      for (const child of node.children) {
-        const found = walk(child, node);
-        if (found) return found;
-      }
-      return undefined;
-    };
-    for (const component of file.components) {
-      for (const root of component.roots) {
-        const found = walk(root, null);
-        if (found) return found;
-      }
-    }
-  }
-  return undefined;
-}
-
-/** Finds a node by file and path; if it is gone, the nearest surviving ancestor. */
-function locateByPath(files: readonly OutlineFile[], file: string, jsxPath: number[]) {
-  const outline = files.find((f) => f.file === file);
-  if (!outline) return undefined;
-  const all: OutlineNode[] = [];
-  const collect = (node: OutlineNode) => {
-    all.push(node);
-    node.children.forEach(collect);
-  };
-  outline.components.forEach((c) => c.roots.forEach(collect));
-  for (let length = jsxPath.length; length >= 2; length--) {
-    const key = jsxPath.slice(0, length).join('.');
-    const node = all.find((n) => n.jsxPath.join('.') === key);
-    if (node) return node;
-  }
-  return undefined;
-}
 
 /**
  * Mobile-first, as the TSD defines it: the Phone frame edits unprefixed (base) classes, the
@@ -267,6 +225,8 @@ export function holdEffectWrites(on: boolean): void {
   else void flushPendingWrite();
 }
 let connection: Connection | undefined;
+/** How many outline refreshes have started; only the latest may apply what it loaded. */
+let refreshes = 0;
 let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
 export const useStudio = create<StudioState>((set, get) => {
@@ -280,21 +240,21 @@ export const useStudio = create<StudioState>((set, get) => {
   const refresh = async (preferId?: string) => {
     const { route, files, selection } = get();
     if (route === null) return;
+    const mine = ++refreshes;
     const chain = await api.outline(route);
     const inChain = new Set(chain.map((f) => f.fileId));
     const extra = await Promise.all(
       files.filter((f) => !inChain.has(f.fileId)).map((f) => api.file(f.fileId).catch(() => null)),
     );
+    // A newer refresh started while this one loaded: its outline is the newer one, and this
+    // one must not overwrite what it sets (two quick file changes, found by the soak test).
+    if (mine !== refreshes) return;
     const next = [...chain, ...extra.filter((f): f is OutlineFile => f !== null)];
     // Something else was selected while the outline loaded: that choice is newer than the
     // one this refresh started with, so it is the one to keep (a click right after an undo).
     if (get().selection !== selection) {
       const now = get().selection;
-      const node = now ? locate(next, now.id)?.node : undefined;
-      set({
-        files: next,
-        selection: now && node ? { id: node.id, file: now.file, jsxPath: node.jsxPath } : now,
-      });
+      set({ files: next, selection: now ? reselect(now, next) : now });
       void api.instances().then((instances) => set({ instances }));
       return;
     }

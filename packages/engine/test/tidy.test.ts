@@ -388,6 +388,39 @@ describe('animation edits', () => {
     });
   });
 
+  it('a stagger lays out children that have elements of their own (found by dogfood)', async () => {
+    // Dogfood staggered three feature cards, each a div with a heading and a paragraph; the
+    // cards' opening tags were left on one line far past the width.
+    const card = (title: string) =>
+      [
+        '        <div className="flex flex-col gap-4 rounded-2xl bg-zinc-50 p-6">',
+        `          <h2 className="text-2xl font-semibold">${title}</h2>`,
+        '          <p className="text-sm text-zinc-500">Plain React.</p>',
+        '        </div>',
+      ].join('\n');
+    const cards = PAGE.replace(
+      '        <h2>Title</h2>',
+      [card('Real code'), card('Local first'), card('Clean diffs')].join('\n'),
+    );
+    await writeFile(path.join(root, 'app/page.tsx'), cards);
+    await project.scan();
+    expect(await prettierAccepts()).toBe(true);
+    // As dogfood did it: In view first, then stagger turned on as a second edit.
+    await project.applyOp('1', {
+      kind: 'setAnimation',
+      target: await refTo('section'),
+      animation: fadeUp,
+    });
+    const added = await project.applyOp('2', {
+      kind: 'setAnimation',
+      target: await refTo('motion.section'),
+      animation: { ...fadeUp, stagger: { each: 0.1 } },
+    });
+    expect(added.type).toBe('applied');
+    expect((await disk()).match(/<motion\.div\n/g)).toHaveLength(3);
+    expect(await prettierAccepts()).toBe(true);
+  });
+
   it('a stagger lays out the parent and every child, and removing it restores the file', async () => {
     const list = PAGE.replace(
       '        <h2>Title</h2>',

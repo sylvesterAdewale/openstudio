@@ -10,10 +10,10 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseSource } from '@openstudio/next';
+import { allNodes, parseSource, readAnimations } from '@openstudio/next';
 import { chromium } from 'playwright-core';
 import * as prettier from 'prettier';
-import { startEngine } from '../dist/index.js';
+import { freePort, startEngine } from '../dist/index.js';
 import { prepareFixture } from '../../../scripts/fixture.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -188,16 +188,110 @@ try {
   });
   await add('section', 'Text', 'p', { txt: 'Built with OpenStudio' });
 
-  // A scroll effect on the hero: the build below type-checks the generated ScrollEffect.tsx.
-  await page.locator('[data-layer="section"]').first().click();
+  // ---- animate it (task 2.28) ----
+  // Elements are picked on the canvas, as a person would, and every effect is added in the
+  // Animate tab. The Phase 2 exit gate: five different effects in under five minutes.
+  console.log('Animating the page in the studio…');
+  const animating = Date.now();
+  await page.getByRole('radio', { name: 'Desktop', exact: true }).click();
+  await desktop.getByText('Built with OpenStudio').waitFor({ timeout: 30000 });
   await page.getByRole('tab', { name: 'Animate', exact: true }).click();
-  await act('scroll effect on the hero', async () => {
-    await page.getByRole('button', { name: 'Add effect' }).click();
-    await page.getByRole('button', { name: /^Scroll/ }).click();
-    await page.getByRole('button', { name: 'Wrap and add Scroll' }).click();
-  });
+  /**
+   * Clicks an element on the canvas, near its top left corner (inside its own padding) or in
+   * its middle, and makes sure the inspector now shows that kind of element. A click made
+   * while the frames reload (the first animation also edits the root layout) selects nothing,
+   * so it is tried again, as a person would.
+   */
+  const pick = async (locator, corner = true) => {
+    const tag = await locator.evaluate((el) => el.tagName.toLowerCase());
+    const heading = page.getByRole('heading', { name: new RegExp(`^(motion\\.)?${tag}$`) });
+    for (let attempt = 0; attempt < 4; attempt++) {
+      // A frame reloading under the click detaches the element; that is a missed click too.
+      const clicked = await locator
+        .scrollIntoViewIfNeeded({ timeout: 10000 })
+        .then(() =>
+          locator.click({ ...(corner ? { position: { x: 4, y: 4 } } : {}), timeout: 10000 }),
+        )
+        .then(
+          () => true,
+          () => false,
+        );
+      if (!clicked) {
+        await desktop.locator('main[data-os]').waitFor({ timeout: 60000 });
+        continue;
+      }
+      const selected = await heading
+        .waitFor({ timeout: 4000 })
+        .then(() => true)
+        .catch(() => false);
+      if (selected) return;
+      await desktop.locator('main[data-os]').waitFor({ timeout: 60000 });
+    }
+    throw new Error(`could not select the ${tag} on the canvas`);
+  };
+  const addEffect = (what, trigger, then) =>
+    act(what, async () => {
+      await page.getByRole('button', { name: 'Add effect' }).click();
+      await page.getByRole('button', { name: new RegExp(`^${trigger}`) }).click();
+      if (trigger === 'Scroll') {
+        await page.getByRole('button', { name: 'Wrap and add Scroll' }).click();
+      }
+    }).then(() => then?.());
+  const preset = (what, name) =>
+    act(what, () => page.getByRole('button', { name, exact: true }).click());
+
+  // 1. Scroll: the hero drifts as the page scrolls (Parallax is the default scroll effect).
+  await pick(desktop.locator('section').first());
+  await addEffect('scroll effect on the hero', 'Scroll');
+  // 2. In view: the hero heading fades up (the default In view effect is Fade up).
+  await pick(desktop.locator('h2', { hasText: 'Ship polished pages' }), false);
+  await addEffect('fade up on the hero heading', 'In view');
+  // 3. Stagger: the three feature cards come in one after another.
+  await pick(desktop.locator('section').nth(1));
+  await addEffect('in view on the features grid', 'In view');
+  await act('stagger the feature cards', () =>
+    page
+      .getByRole('radiogroup', { name: 'Stagger children' })
+      .getByRole('radio', { name: 'Stagger' })
+      .click(),
+  );
+  // 4. Hover: both pricing cards lift.
+  for (const n of [0, 1]) {
+    await pick(desktop.locator('div.border').nth(n));
+    await addEffect(`hover on pricing card ${n + 1}`, 'Hover');
+    await preset(`lift on pricing card ${n + 1}`, 'Lift');
+  }
+  // 5. Press: the hero button pushes in.
+  await pick(desktop.getByRole('button', { name: 'Get started' }), false);
+  await addEffect('press on the hero button', 'Press');
+  await preset('push in on the hero button', 'Push in');
+  // 6. Loop: the footer line floats.
+  await pick(desktop.getByText('Built with OpenStudio'), false);
+  await addEffect('float on the footer line', 'Loop');
+  const animatedIn = (Date.now() - animating) / 1000;
   await page.getByRole('tab', { name: 'Design', exact: true }).click();
-  check('the hero is wrapped in ScrollEffect', /<ScrollEffect\b/.test(source()));
+  check(
+    'six different effects added through the panel in under five minutes',
+    animatedIn < 300,
+    `${Math.round(animatedIn)} s`,
+  );
+
+  // Every effect the studio wrote reads back as something it can edit, never as custom code.
+  const animated = parseSource('app/landing/page.tsx', source());
+  const found = [];
+  for (const node of allNodes(animated)) {
+    const read = readAnimations(animated, node);
+    if (read.custom) found.push(`custom: ${node.name}`);
+    for (const e of read.effects) found.push(e.stagger ? `${e.trigger}+stagger` : e.trigger);
+  }
+  check(
+    'every effect reads back as editable: scroll, in view, stagger, hover, press, loop',
+    !found.some((f) => f.startsWith('custom')) &&
+      ['scroll', 'inView', 'inView+stagger', 'hover', 'press', 'loop'].every((t) =>
+        found.includes(t),
+      ),
+    found.join(', '),
+  );
 
   // ---- what did the studio produce? ----
   console.log(
@@ -206,11 +300,12 @@ try {
   const code = source();
   const tree = parseSource('app/landing/page.tsx', code);
   check('the page parses', tree.syntaxError === undefined, tree.syntaxError ?? '');
-  const count = (re) => (code.match(re) ?? []).length;
+  // An animated element is written as motion.<tag>, so both spellings count.
+  const count = (tag) => (code.match(new RegExp(`<(motion\\.)?${tag}[\\s>]`, 'g')) ?? []).length;
   check(
     'it has the five sections: hero, features, pricing, FAQ, footer',
-    count(/<section/g) === 5,
-    `${count(/<section/g)} sections, ${count(/<h2/g)} headings, ${count(/<button/g)} buttons, ${code.split('\n').length} lines`,
+    count('section') === 5,
+    `${count('section')} sections, ${count('h2')} headings, ${count('button')} buttons, ${code.split('\n').length} lines`,
   );
   check('no OpenStudio imports or attributes in the source', !/@openstudio|data-os/.test(code));
   check('no uncaught errors in the studio', errors.length === 0, errors.join('; '));
@@ -284,6 +379,142 @@ if (!failed) {
       readFileSync(html, 'utf8').includes('Built with OpenStudio') &&
       !readFileSync(html, 'utf8').includes('data-os'),
   );
+
+  // The animations in production: the built app, served as a visitor would get it.
+  if (build.status === 0) await checkProduction(nextBin, env);
+}
+
+/** Serves the production build, scrolls through the page, and checks the effects ran. */
+async function checkProduction(nextBin, env) {
+  const { spawn } = await import('node:child_process');
+  const port = await freePort();
+  const server = spawn(
+    process.execPath,
+    [nextBin, 'start', '-p', String(port), '-H', '127.0.0.1'],
+    {
+      cwd: root,
+      env,
+      stdio: 'ignore',
+    },
+  );
+  let prod;
+  try {
+    for (let i = 0; i < 120; i++) {
+      const up = await fetch(`http://127.0.0.1:${port}/landing`).then(
+        (r) => r.ok,
+        () => false,
+      );
+      if (up) break;
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    const channel = process.env.PW_CHANNEL ?? (process.platform === 'win32' ? 'msedge' : 'chrome');
+    prod = await chromium.launch({ channel });
+    const visit = await prod.newPage({ viewport: { width: 1440, height: 900 } });
+    const thrown = [];
+    visit.on('pageerror', (e) => thrown.push(String(e)));
+    await visit.goto(`http://127.0.0.1:${port}/landing`, { waitUntil: 'networkidle' });
+    // Scroll to the bottom and back, so every In view effect fires.
+    for (let y = 0; y <= 6000; y += 300) {
+      await visit.evaluate((top) => window.scrollTo(0, top), y);
+      await visit.waitForTimeout(120);
+    }
+    await visit.evaluate(() => window.scrollTo(0, 0));
+    await visit.waitForTimeout(2500);
+    const hidden = await visit.evaluate(() =>
+      Array.from(document.querySelectorAll('[style*="opacity"]'))
+        .filter((el) => Number(getComputedStyle(el).opacity) < 0.99)
+        .map((el) => `${el.tagName.toLowerCase()} "${el.textContent.trim().slice(0, 30)}"`),
+    );
+    const styled = await visit.locator('[style*="opacity"]').count();
+    check(
+      'in production every animated element ends fully visible',
+      styled > 0 && hidden.length === 0,
+      hidden.length ? `still hidden: ${hidden.join(', ')}` : `${styled} elements animated in`,
+    );
+    const card = visit.locator('div.border').first();
+    await card.scrollIntoViewIfNeeded();
+    await visit.waitForTimeout(500);
+    const before = await card.evaluate((el) => getComputedStyle(el).transform);
+    await card.hover();
+    await visit.waitForTimeout(600);
+    const after = await card.evaluate((el) => getComputedStyle(el).transform);
+    check('in production a pricing card lifts on hover', before !== after, `${before} -> ${after}`);
+    check('in production the page throws nothing', thrown.length === 0, thrown.join('; '));
+
+    // Reduced motion in production (exit gate): the root layout's MotionProvider, added with
+    // the first animation, makes Motion skip movement for a visitor who asked for less of it.
+    const calm = await prod.newContext({
+      viewport: { width: 1440, height: 900 },
+      reducedMotion: 'reduce',
+    });
+    const still = await calm.newPage();
+    await still.addInitScript(() => {
+      // Every frame from the start, the hero heading's vertical offset and opacity.
+      window.__heading = [];
+      const tick = () => {
+        const h = Array.from(document.querySelectorAll('h2')).find((el) =>
+          el.textContent.includes('Ship polished pages'),
+        );
+        if (h) {
+          const m = new DOMMatrixReadOnly(
+            getComputedStyle(h).transform === 'none' ? undefined : getComputedStyle(h).transform,
+          );
+          window.__heading.push({ y: m.m42, opacity: Number(getComputedStyle(h).opacity) });
+        }
+        if (window.__heading.length < 240) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+    await still.goto(`http://127.0.0.1:${port}/landing`, { waitUntil: 'networkidle' });
+    await still.waitForTimeout(2500);
+    const frames = await still.evaluate(() => window.__heading);
+    // The server-rendered page shows the start (y 24) until Motion takes over; with reduced
+    // motion it then jumps to the end (y 0). Movement is any frame strictly in between.
+    const between = (rows) =>
+      rows.filter((f) => Math.abs(f.y) > 0.5 && Math.abs(f.y) < 23.5).length;
+    check(
+      'in production, with reduced motion, the hero heading appears without moving',
+      frames.length > 0 &&
+        between(frames) === 0 &&
+        frames.at(-1).opacity > 0.99 &&
+        Math.abs(frames.at(-1).y) < 0.5,
+      `${frames.length} frames, ${between(frames)} of them part-way, ends at y ${frames.at(-1)?.y} and opacity ${frames.at(-1)?.opacity}`,
+    );
+    // And without it, the same heading does move: the check above is not vacuous.
+    const moving = await prod.newContext({ viewport: { width: 1440, height: 900 } });
+    const normal = await moving.newPage();
+    await normal.addInitScript(() => {
+      window.__heading = [];
+      const tick = () => {
+        const h = Array.from(document.querySelectorAll('h2')).find((el) =>
+          el.textContent.includes('Ship polished pages'),
+        );
+        if (h) {
+          const m = new DOMMatrixReadOnly(
+            getComputedStyle(h).transform === 'none' ? undefined : getComputedStyle(h).transform,
+          );
+          window.__heading.push({ y: m.m42 });
+        }
+        if (window.__heading.length < 240) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+    await normal.goto(`http://127.0.0.1:${port}/landing`, { waitUntil: 'networkidle' });
+    await normal.waitForTimeout(2500);
+    const glides = between(await normal.evaluate(() => window.__heading));
+    check(
+      'and without reduced motion it glides into place',
+      glides >= 5,
+      `${glides} frames part-way`,
+    );
+    await calm.close();
+    await moving.close();
+  } catch (error) {
+    check('the production page could be checked', false, String(error?.message ?? error));
+  } finally {
+    await prod?.close();
+    server.kill();
+  }
 }
 
 console.log(failed ? 'Dogfood FAILED.' : 'Dogfood passed.');
