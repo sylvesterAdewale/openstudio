@@ -762,6 +762,12 @@ const PROPS: Record<StateKey, Spec> = {
     fresh: '0 12px 24px rgba(0, 0, 0, 0.12)',
     css: 'box-shadow',
   },
+  backgroundPosition: {
+    label: 'Fill position',
+    kind: 'text',
+    fresh: '0% 50%',
+    css: 'background-position',
+  },
   borderRadius: {
     label: 'Radius',
     kind: 'number',
@@ -788,12 +794,18 @@ function StateEditor({
   emptyText: string;
   /** The end state of an effect must change at least one property. */
   keepOne?: boolean;
-  /** Scroll effects: ScrollEffect.tsx files already in projects do not animate a shadow. */
+  /**
+   * Scroll effects: ScrollEffect.tsx files already in projects do not animate a shadow or
+   * a fill position.
+   */
   noShadow?: boolean;
   onChange(state: Keyframe): void;
 }) {
   const keys = ORDER.filter((k) => state[k] !== undefined);
-  const missing = ORDER.filter((k) => state[k] === undefined && !(noShadow && k === 'boxShadow'));
+  const missing = ORDER.filter(
+    (k) =>
+      state[k] === undefined && !(noShadow && (k === 'boxShadow' || k === 'backgroundPosition')),
+  );
   const put = (key: StateKey, value: string | number | undefined) => {
     const next: Record<string, string | number> = { ...(state as Record<string, string | number>) };
     if (value === undefined) delete next[key];

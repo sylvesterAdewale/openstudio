@@ -27,6 +27,8 @@ export const KeyframeSchema = z
     borderRadius: z.number().nonnegative(),
     /** A CSS box-shadow, for hover and press states (PRD A11). */
     boxShadow: z.string(),
+    /** A CSS background-position, to move a gradient (Shiny text, Phase 2.5). */
+    backgroundPosition: z.string(),
   })
   .partial()
   .strict();
@@ -51,8 +53,9 @@ export const KEYFRAME_KEY_ORDER = [
   'backgroundColor',
   'color',
   'borderRadius',
-  // Last, so code written before it existed keeps its exact key order.
+  // Added last, so code written before they existed keeps its exact key order.
   'boxShadow',
+  'backgroundPosition',
 ] as const satisfies readonly (keyof Keyframe)[];
 
 export const NAMED_EASINGS = [
