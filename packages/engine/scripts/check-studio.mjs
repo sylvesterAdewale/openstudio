@@ -613,6 +613,85 @@ try {
     { timeout: 20000 },
   );
   check("the project's own Motion is loaded into the frame for preview", true);
+
+  // 2.15: a value edit replays within 100 ms. Measured in the page, from the moment the
+  // Duration field changes to the first frame in which the real element moves.
+  const replayMs = await page.evaluate(async () => {
+    const input = document.querySelector('input[aria-label="Duration in seconds"]');
+    const el = document
+      .querySelector('iframe[data-frame]')
+      ?.contentDocument?.querySelector('main > section.grid');
+    if (!input || !el) return null;
+    const look = () => getComputedStyle(el).opacity + getComputedStyle(el).transform;
+    const before = look();
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    const start = performance.now();
+    setter.call(input, String(Number(input.value) + 0.1));
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    return new Promise((resolve) => {
+      const tick = () => {
+        if (look() !== before) return resolve(performance.now() - start);
+        if (performance.now() - start > 2000) return resolve(Infinity);
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+  });
+  check(
+    'a value edit replays on the element within 100 ms',
+    replayMs !== null && replayMs <= 100,
+    `${replayMs?.toFixed?.(0)} ms`,
+  );
+  await page.waitForTimeout(1500);
+  // Put the duration back, through the file, so the rest of the check sees what it expects.
+  await page.getByLabel('Duration in seconds').fill('0.6');
+  await fileHas("transition={{ type: 'spring', duration: 0.6, bounce: 0.2 }}");
+  await page.waitForTimeout(1500);
+
+  // 2.16: Scroll test. The element waits below the canvas in its start state and comes into
+  // view; it fades in only once 30% of it shows (its viewport amount), as on the real page.
+  const scrollSamples = page.evaluate(async () => {
+    const frame = document.querySelector('iframe[data-frame]');
+    const canvas = document.querySelector('[data-canvas]').getBoundingClientRect();
+    const el = frame.contentDocument.querySelector('main > section.grid');
+    const rows = [];
+    const start = performance.now();
+    await new Promise((resolve) => {
+      const tick = () => {
+        const f = frame.getBoundingClientRect();
+        const zoom = f.width / frame.offsetWidth;
+        const r = el.getBoundingClientRect();
+        const top = f.top + r.top * zoom - canvas.top;
+        const h = r.height * zoom;
+        const shown = Math.max(0, Math.min(canvas.height, top + h) - Math.max(0, top)) / h;
+        rows.push({ shown, opacity: Number(getComputedStyle(el).opacity) });
+        if (performance.now() - start < 3200) requestAnimationFrame(tick);
+        else resolve();
+      };
+      requestAnimationFrame(tick);
+    });
+    return rows;
+  });
+  await page.getByRole('button', { name: 'Scroll test' }).click();
+  const rows = await scrollSamples;
+  // From the moment the test puts the element below the canvas. While it is partly on
+  // screen but under the trigger point, it must be invisible; and there must be such frames.
+  const test = rows.slice(
+    Math.max(
+      0,
+      rows.findIndex((r) => r.shown === 0),
+    ),
+  );
+  const rising = test.filter((r) => r.shown > 0 && r.shown < 0.25);
+  const hiddenWhileOut = rising.length > 0 && rising.every((r) => r.opacity < 0.05);
+  const startedBelow = test.some((r) => r.shown === 0 && r.opacity < 0.05);
+  const firstVisible = test.find((r) => r.shown > 0 && r.opacity >= 0.05);
+  check(
+    'Scroll test brings the element up from below, still invisible until 30% of it shows',
+    startedBelow && hiddenWhileOut && rows.at(-1).opacity > 0.99 && rows.at(-1).shown > 0.9,
+    `started below hidden: ${startedBelow}; hidden while under 25% shown: ${hiddenWhileOut}; first visible at ${firstVisible ? (firstVisible.shown * 100).toFixed(0) + '% shown' : 'never'}; ends ${(rows.at(-1).shown * 100).toFixed(0)}% shown at opacity ${rows.at(-1).opacity}`,
+  );
+  check('the scroll test writes nothing to the file', readFileSync(pageFile, 'utf8') === animated);
   // How the element LOOKS (its computed style), which is what a preview must preserve.
   const look = `(() => { const c = getComputedStyle((${target})()); return c.opacity + ' | ' + c.transform; })()`;
   // Wait for the entrance spring to come fully to rest before taking the "before" picture.
@@ -750,6 +829,41 @@ try {
     await fileHas(
       "whileHover={{ scale: 1.04, transition: { type: 'spring', duration: 0.6, bounce: 0.2 } }}",
     ),
+  );
+  // 2.16: Hold state. The hover state stays on the element (a replay would let it go after
+  // half a second), follows edits, and lets go when released.
+  const gridScale = () =>
+    page.evaluate(() => {
+      const el = document
+        .querySelector('iframe[data-frame]')
+        ?.contentDocument?.querySelector('main > section.grid');
+      return new DOMMatrixReadOnly(
+        getComputedStyle(el).transform === 'none' ? undefined : getComputedStyle(el).transform,
+      ).a;
+    });
+  const scaleBecomes = async (value) => {
+    let now = 0;
+    for (let i = 0; i < 40; i++) {
+      now = await gridScale();
+      if (Math.abs(now - value) < 0.005) return true;
+      await page.waitForTimeout(100);
+    }
+    return false;
+  };
+  await page.getByRole('button', { name: 'Hold state' }).click();
+  await page.waitForTimeout(2000);
+  check(
+    'Hold state keeps the hover look on the element, long after a replay would end',
+    await scaleBecomes(1.04),
+    `scale ${(await gridScale()).toFixed(3)}`,
+  );
+  await page.getByLabel('While active Scale', { exact: true }).fill('1.1');
+  check('editing a held state moves it on the element at once', await scaleBecomes(1.1));
+  await page.getByRole('button', { name: 'Hold state' }).click();
+  check('releasing it puts the element back as it was', await scaleBecomes(1));
+  await page.getByLabel('While active Scale', { exact: true }).fill('1.04');
+  await fileHas(
+    "whileHover={{ scale: 1.04, transition: { type: 'spring', duration: 0.6, bounce: 0.2 } }}",
   );
   check(
     'the spring graph is sampled from Motion and settles at its duration',

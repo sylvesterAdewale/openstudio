@@ -15,7 +15,8 @@ import type { GitStatus, OutlineFile, OutlineNode } from '@openstudio/engine';
 import type { InstanceIndex } from '@openstudio/next';
 import { create } from 'zustand';
 import type { View } from './canvas/coords.js';
-import { replay } from './canvas/preview.js';
+import { holdState, releaseHold, replay } from './canvas/preview.js';
+import { scrollTest } from './canvas/scrollTest.js';
 import { api, connect, hasToken, type Connection } from './engine.js';
 import { locate, locateByPath, reselect, type Located, type Selection } from './selection.js';
 export { locate, reselect, type Located, type Selection } from './selection.js';
@@ -67,6 +68,8 @@ type StudioState = {
   reducedMotion: { layout: string | null; on: boolean } | null;
   /** The frames show the page as a visitor who asked for reduced motion sees it. */
   previewReduced: boolean;
+  /** A hover or press state held on the selected element in the frames (task 2.16). */
+  held: { id: string; trigger: Trigger } | null;
 
   init(): void;
   say(message: string): void;
@@ -108,6 +111,10 @@ type StudioState = {
   /** Sets the start and end states of the effect at `index`. */
   setStates(index: number, from: Keyframe | undefined, to: Keyframe): void;
   removeEffect(key: string, index: number): void;
+  /** Holds the hover or press effect at `index` on the element, or lets it go. */
+  toggleHold(index: number): void;
+  /** Scrolls the element into view on the canvas and fires its In view effect (2.16). */
+  scrollTestEffect(index: number): void;
   /** Plays the effect at `index` on the selected element, in the frames. */
   replayEffect(index: number): void;
 };
@@ -188,7 +195,14 @@ let draftTimer: ReturnType<typeof setTimeout> | undefined;
 function editEffect(next: Animation): void {
   const state = useStudio.getState();
   useStudio.setState({ effectDraft: { trigger: next.trigger, effect: next } });
-  if (state.selection) replay(state.selection.id, next);
+  if (state.selection) {
+    const held = state.held;
+    if (held && held.id === state.selection.id && held.trigger === next.trigger) {
+      holdState(held.id, next);
+    } else {
+      replay(state.selection.id, next);
+    }
+  }
   clearTimeout(draftTimer);
   pendingWrite = () => {
     pendingWrite = undefined;
@@ -293,6 +307,7 @@ export const useStudio = create<StudioState>((set, get) => {
     git: null,
     reducedMotion: null,
     previewReduced: false,
+    held: null,
     breakpoint: 'desktop',
     view: { pan: { x: 48, y: 72 }, zoom: 0.4 },
     notice: null,
@@ -352,6 +367,11 @@ export const useStudio = create<StudioState>((set, get) => {
     },
 
     select: async (id) => {
+      const held = get().held;
+      if (held && held.id !== id) {
+        releaseHold(held.id);
+        set({ held: null });
+      }
       if (id === null) return set({ selection: null });
       let found = locate(get().files, id);
       if (!found) {
@@ -561,6 +581,35 @@ export const useStudio = create<StudioState>((set, get) => {
       editEffect({ ...rest, ...(from && Object.keys(from).length > 0 ? { from } : {}), to });
     },
 
+    toggleHold: (index) => {
+      const effect = selectedEffects(get())[index];
+      const selected = get().selection;
+      if (!effect || !selected) return;
+      const held = get().held;
+      if (held) {
+        releaseHold(held.id);
+        set({ held: null });
+        if (held.id === selected.id && held.trigger === effect.trigger) return;
+      }
+      if (holdState(selected.id, effect))
+        set({ held: { id: selected.id, trigger: effect.trigger } });
+      else notify('Preview is not ready: the page is still loading, or "motion" is not installed');
+    },
+
+    scrollTestEffect: (index) => {
+      const effect = selectedEffects(get())[index];
+      const selected = get().selection;
+      if (!effect || !selected) return;
+      const ok = scrollTest(
+        selected.id,
+        effect,
+        () => get().view,
+        (view) => set({ view }),
+      );
+      if (!ok)
+        notify('Preview is not ready: the page is still loading, or "motion" is not installed');
+    },
+
     replayEffect: (index) => {
       const effect = selectedEffects(get())[index];
       const selected = get().selection;
@@ -570,6 +619,11 @@ export const useStudio = create<StudioState>((set, get) => {
     },
 
     removeEffect: (_key, index) => {
+      const held = get().held;
+      if (held && held.trigger === selectedEffects(get())[index]?.trigger) {
+        releaseHold(held.id);
+        set({ held: null });
+      }
       const effect = selectedEffects(get())[index];
       if (effect)
         void get().run({ kind: 'setAnimation', animation: null, trigger: effect.trigger });

@@ -9,7 +9,7 @@ import {
   type Transition,
   type Trigger,
 } from '@openstudio/core';
-import { Layers, Play, Plus, X } from 'lucide-react';
+import { ChevronsUp, Layers, Pin, Play, Plus, X } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { api } from '../engine.js';
 import { availableTriggers, locate, selectedEffects, useStudio } from '../store.js';
@@ -353,6 +353,9 @@ function EffectEditor({
   );
   const own = new Set(userPresets.map((p) => p.id));
   const label = TRIGGER_LABEL[effect.trigger];
+  const isHeld = useStudio(
+    (s) => s.held !== null && s.held.id === s.selection?.id && s.held.trigger === effect.trigger,
+  );
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -396,6 +399,24 @@ function EffectEditor({
             />
           ) : (
             <span>{label}</span>
+          )}
+          {effect.trigger === 'inView' && (
+            <IconButton
+              label="Scroll test"
+              title="Scroll the element into view and play the effect where it would start"
+              onClick={() => useStudio.getState().scrollTestEffect(index)}
+            >
+              <ChevronsUp size={12} />
+            </IconButton>
+          )}
+          {(effect.trigger === 'hover' || effect.trigger === 'press') && (
+            <IconButton
+              label="Hold state"
+              active={isHeld}
+              onClick={() => useStudio.getState().toggleHold(index)}
+            >
+              <Pin size={11} />
+            </IconButton>
           )}
           <IconButton
             label={`Replay ${label} effect`}

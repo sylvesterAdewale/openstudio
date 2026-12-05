@@ -65,7 +65,20 @@ function restore(el: HTMLElement, before: Before): void {
   }
 }
 
-function play(motion: FrameMotion, el: HTMLElement, effect: Animation): void {
+/** Elements held in a hover or press state ("Hold state", task 2.16), until released. */
+const held = new WeakSet<Element>();
+/** How a held element looked once its hold animation finished. */
+const settled = new WeakMap<Element, string>();
+/** The held effect per element ID, so the hold can be put back when the page drops it. */
+const holds = new Map<string, Animation>();
+let watcher: ReturnType<typeof setInterval> | undefined;
+
+const lookOf = (el: HTMLElement) => {
+  const computed = el.ownerDocument.defaultView!.getComputedStyle(el);
+  return VISUAL.map((prop) => computed[prop]).join('|');
+};
+
+function play(motion: FrameMotion, el: HTMLElement, effect: Animation, keep = false): void {
   // A scroll effect moves its ScrollEffect wrapper with the scroll position. The preview
   // plays the whole scroll range on the wrapper in a second and a half.
   if (effect.trigger === 'scroll') {
@@ -106,6 +119,19 @@ function play(motion: FrameMotion, el: HTMLElement, effect: Animation): void {
     ...(effect.trigger === 'loop' ? { repeat: 1 } : {}),
   });
   running.set(el, controls);
+  // Held: the state stays on the element until it is released.
+  settled.delete(el);
+  if (keep) {
+    held.add(el);
+    Promise.resolve(controls).then(
+      () => {
+        if (running.get(el) === controls) settled.set(el, lookOf(el));
+      },
+      () => undefined,
+    );
+    return;
+  }
+  held.delete(el);
 
   const finish = () => {
     // A newer preview on this element owns it now.
@@ -123,17 +149,95 @@ function play(motion: FrameMotion, el: HTMLElement, effect: Animation): void {
   );
 }
 
-/** Replays `effect` on every rendered copy of the element with this ID, in every frame. */
-export function replay(id: string, effect: Animation): boolean {
-  let played = false;
+/** Every rendered copy of the element with this ID, in every frame, with that frame's Motion. */
+function copiesOf(id: string): { motion: FrameMotion; el: HTMLElement }[] {
+  const out: { motion: FrameMotion; el: HTMLElement }[] = [];
   for (const frame of Array.from(document.querySelectorAll('iframe'))) {
     const doc = frame.contentDocument;
     const motion = (frame.contentWindow as unknown as { Motion?: FrameMotion } | null)?.Motion;
     if (!doc || !motion) continue;
-    doc.querySelectorAll(`[data-os="${id}"]`).forEach((el) => {
-      play(motion, el as HTMLElement, effect);
-      played = true;
-    });
+    doc
+      .querySelectorAll(`[data-os="${id}"]`)
+      .forEach((el) => out.push({ motion, el: el as HTMLElement }));
   }
-  return played;
+  return out;
+}
+
+/** Replays `effect` on every rendered copy of the element with this ID, in every frame. */
+export function replay(id: string, effect: Animation): boolean {
+  const copies = copiesOf(id);
+  for (const { motion, el } of copies) play(motion, el, effect);
+  return copies.length > 0;
+}
+
+/**
+ * "Hold state" (task 2.16): shows a hover or press state on the element and keeps it there,
+ * so it can be looked at and edited. Calling it again with the edited effect moves the held
+ * state; `releaseHold` puts the element back as it looked.
+ */
+export function holdState(id: string, effect: Animation): boolean {
+  const shown = { ...effect, trigger: 'appear', from: undefined } as Animation;
+  const copies = copiesOf(id);
+  for (const { motion, el } of copies) play(motion, el, shown, true);
+  if (copies.length === 0) return false;
+  holds.set(id, shown);
+  watcher ??= setInterval(keepHolds, 250);
+  return true;
+}
+
+/**
+ * The page can drop a held state: a re-render after a file write lets Motion put the
+ * element's values back, and a reload replaces the element. Put the hold back at once.
+ */
+function keepHolds(): void {
+  for (const [id, effect] of holds) {
+    for (const { motion, el } of copiesOf(id)) {
+      const look = settled.get(el);
+      if (held.has(el) && (look === undefined || look === lookOf(el))) continue;
+      play(
+        motion,
+        el,
+        { ...effect, transition: { type: 'tween', duration: 0, ease: 'linear' } },
+        true,
+      );
+    }
+  }
+}
+
+export function releaseHold(id: string): void {
+  holds.delete(id);
+  if (holds.size === 0 && watcher !== undefined) {
+    clearInterval(watcher);
+    watcher = undefined;
+  }
+  for (const { el } of copiesOf(id)) {
+    if (!held.has(el)) continue;
+    held.delete(el);
+    running.get(el)?.stop?.();
+    running.delete(el);
+    const before = saved.get(el);
+    saved.delete(el);
+    if (before) restore(el, before);
+  }
+}
+
+/**
+ * Shows an effect's start state on the element and keeps it, for the Scroll test: the
+ * element waits below the view in the state a visitor sees before it scrolls into view.
+ */
+export function showStart(id: string, effect: Animation): boolean {
+  const copies = copiesOf(id);
+  for (const { motion, el } of copies) {
+    play(
+      motion,
+      el,
+      {
+        trigger: 'appear',
+        to: effect.from ?? {},
+        transition: { type: 'tween', duration: 0, ease: 'linear' },
+      } as Animation,
+      true,
+    );
+  }
+  return copies.length > 0;
 }
