@@ -8,7 +8,7 @@ import {
   type Splice,
 } from '@openstudio/core';
 import { parseTsx, type AnyNode } from './ast.js';
-import { literal, NotLiteral } from './motion.js';
+import { literal, NotLiteral } from './literal.js';
 import { printLiteral } from './print.js';
 
 /**

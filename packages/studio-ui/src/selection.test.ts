@@ -14,6 +14,7 @@ const node = (id: string, name: string, jsxPath: number[], children: OutlineNode
     effects: [],
     animationLocked: false,
     inStagger: false,
+    perUse: {},
     text: null,
     children,
   }) as OutlineNode;

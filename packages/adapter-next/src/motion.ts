@@ -12,6 +12,7 @@ import {
   type Trigger,
 } from '@openstudio/core';
 import type { AnyNode } from './ast.js';
+import { literal, NotLiteral, PropRef, type LiteralOptions } from './literal.js';
 import { readScroll } from './scroll.js';
 import {
   allNodes,
@@ -57,15 +58,27 @@ export type ReadResult = {
   custom: boolean;
   /** Animated by its parent's stagger: its entrance lives on the parent (task 2.21). */
   inStagger?: boolean;
+  /**
+   * Values "set per use" (task L.3): where the code uses one of the component's props, by
+   * path in the code (`transition.delay`) -> prop name. The writer keeps these names.
+   */
+  bound?: Record<string, string>;
+  /** The same, by path in the IR (`appear.transition.delay`), for the studio. */
+  perUse?: Record<string, string>;
 };
 
 /**
  * How props are written for one element. `client` picks the stagger API (ADR-007 option B):
  * `delayChildren: stagger()` in "use client" files, `staggerChildren` in Server Component
  * files, where a function cannot be passed. `staggerChild` is the parent's staggered
- * entrance when this element is one of the children it animates.
+ * entrance when this element is one of the children it animates. `bound` keeps a
+ * component's prop names where its code has them (see `ReadResult.bound`).
  */
-export type EmitContext = { client: boolean; staggerChild?: Animation };
+export type EmitContext = {
+  client: boolean;
+  staggerChild?: Animation;
+  bound?: Record<string, string>;
+};
 
 /**
  * The elements a stagger animates: the parent's own children, including the element a
@@ -80,8 +93,15 @@ export function staggerTargets(node: NextNode): NextNode[] {
 
 const num = (n: number) => (n === Infinity ? 'Infinity' : String(Number(n.toFixed(3))));
 const str = (s: string) => JSON.stringify(s);
+/** `{ delay }` when a value is the prop of the same name; no literal can equal its key. */
 const obj = (entries: [string, string][]) =>
-  entries.length === 0 ? '{}' : `{ ${entries.map(([k, v]) => `${k}: ${v}`).join(', ')} }`;
+  entries.length === 0
+    ? '{}'
+    : `{ ${entries.map(([k, v]) => (k === v ? k : `${k}: ${v}`)).join(', ')} }`;
+
+/** A prop name bound at a code path, or nothing. */
+type Bind = (path: string) => string | undefined;
+const unbound: Bind = () => undefined;
 
 /** `blur(0px)`: no blur to see, but the browser keeps a filter layer for it. */
 const ZERO_BLUR = /^blur\(\s*0(px)?\s*\)$/;
@@ -91,8 +111,13 @@ const ZERO_BLUR = /^blur\(\s*0(px)?\s*\)$/;
  * blur: the filter is then removed once the animation finishes, so the element looks exactly
  * as it does with no effect (found by the screenshot tests; decided 2026-11-24).
  */
-function endEntries(keyframe: Keyframe, ends: boolean): [string, string][] {
-  const entries = keyframeEntries(keyframe);
+function endEntries(
+  keyframe: Keyframe,
+  ends: boolean,
+  at = '',
+  bind = unbound,
+): [string, string][] {
+  const entries = keyframeEntries(keyframe, at, bind);
   if (!ends || !ZERO_BLUR.test(String(keyframe.filter ?? ''))) return entries;
   return [...entries, ['transitionEnd', obj([['filter', str('none')]])]];
 }
@@ -113,35 +138,45 @@ function withoutCleanUp(value: unknown): unknown {
   return rest;
 }
 
-function keyframeEntries(keyframe: Keyframe): [string, string][] {
+function keyframeEntries(keyframe: Keyframe, at = '', bind = unbound): [string, string][] {
   return KEYFRAME_KEY_ORDER.flatMap((key): [string, string][] => {
     const value = keyframe[key];
-    return value === undefined ? [] : [[key, typeof value === 'number' ? num(value) : str(value)]];
+    if (value === undefined) return [];
+    return [[key, bind(`${at}.${key}`) ?? (typeof value === 'number' ? num(value) : str(value))]];
   });
 }
 
-function transitionEntries(t: Transition): [string, string][] {
-  const delay: [string, string][] = t.delay ? [['delay', num(t.delay)]] : [];
+function transitionEntries(t: Transition, at = '', bind = unbound): [string, string][] {
+  const v = (key: string, text: string): [string, string] => [key, bind(`${at}.${key}`) ?? text];
+  // No delay is written as none, unless a prop sets it per use.
+  const delay: [string, string][] =
+    t.delay || bind(`${at}.delay`) ? [v('delay', num(t.delay ?? 0))] : [];
   if (t.type === 'spring') {
     return [
       ['type', str('spring')],
-      ['duration', num(t.duration)],
-      ['bounce', num(t.bounce)],
+      v('duration', num(t.duration)),
+      v('bounce', num(t.bounce)),
       ...delay,
     ];
   }
   const ease = typeof t.ease === 'string' ? str(t.ease) : `[${t.ease.map(num).join(', ')}]`;
-  return [['type', str('tween')], ['duration', num(t.duration)], ...delay, ['ease', ease]];
+  return [['type', str('tween')], v('duration', num(t.duration)), ...delay, v('ease', ease)];
 }
 
 /** The parent's stagger timing: `{ delayChildren: stagger(0.1) }` or `{ staggerChildren: 0.1 }`. */
-function staggerTiming(s: NonNullable<Animation['stagger']>, client: boolean): string {
+function staggerTiming(
+  s: NonNullable<Animation['stagger']>,
+  client: boolean,
+  at = '',
+  bind = unbound,
+): string {
   if (client) {
     const from = s.from && s.from !== 'first' ? `, { from: ${str(s.from)} }` : '';
-    return obj([['delayChildren', `stagger(${num(s.each)}${from})`]]);
+    const each = bind(`${at}.delayChildren.each`) ?? num(s.each);
+    return obj([['delayChildren', `stagger(${each}${from})`]]);
   }
   return obj([
-    ['staggerChildren', num(s.each)],
+    ['staggerChildren', bind(`${at}.staggerChildren`) ?? num(s.each)],
     ...(s.from === 'last' ? ([['staggerDirection', '-1']] as [string, string][]) : []),
   ]);
 }
@@ -151,6 +186,8 @@ export function motionProps(
   effects: readonly Animation[],
   context: EmitContext = { client: true },
 ): [string, string][] {
+  const bound = context.bound;
+  const bind: Bind = bound ? (path) => bound[path] : unbound;
   const find = (...triggers: Trigger[]) => effects.find((e) => triggers.includes(e.trigger));
   const entrance = find('appear', 'inView');
   const loop = find('loop');
@@ -160,46 +197,56 @@ export function motionProps(
   const out: [string, string][] = [];
   // A staggered entrance names its states; the children carry what the states are.
   const staggered = entrance?.stagger !== undefined;
-  const state = (name: string, keyframe: Keyframe, ends: boolean) =>
-    staggered ? str(name) : obj(endEntries(keyframe, ends));
+  const state = (name: string, keyframe: Keyframe, ends: boolean, at: string) =>
+    staggered ? str(name) : obj(endEntries(keyframe, ends, at, bind));
 
   if (staggered) out.push(['initial', str('hidden')]);
-  else if (base?.from) out.push(['initial', obj(keyframeEntries(base.from))]);
+  else if (base?.from) out.push(['initial', obj(keyframeEntries(base.from, 'initial', bind))]);
   // An entrance ends, so it cleans up after itself; a loop never ends.
   if (entrance?.trigger === 'appear' || loop) {
-    out.push(['animate', state('visible', base!.to, entrance !== undefined)]);
+    out.push(['animate', state('visible', base!.to, entrance !== undefined, 'animate')]);
   }
   if (entrance?.trigger === 'inView') {
-    out.push(['whileInView', state('visible', entrance.to, true)]);
+    out.push(['whileInView', state('visible', entrance.to, true, 'whileInView')]);
     if (entrance.viewport) {
       const { once, amount, margin } = entrance.viewport;
+      const v = (key: string, text: string): [string, string] => [
+        key,
+        bind(`viewport.${key}`) ?? text,
+      ];
       out.push([
         'viewport',
         obj([
-          ['once', String(once)],
-          ['amount', typeof amount === 'number' ? num(amount) : str(amount)],
-          ...(margin ? ([['margin', str(margin)]] as [string, string][]) : []),
+          v('once', String(once)),
+          v('amount', typeof amount === 'number' ? num(amount) : str(amount)),
+          ...(margin ? [v('margin', str(margin))] : []),
         ]),
       ]);
     }
   }
   if (staggered) {
-    out.push([
-      'variants',
-      obj([['visible', obj([['transition', staggerTiming(entrance.stagger!, context.client)]])]]),
-    ]);
+    const timing = staggerTiming(
+      entrance.stagger!,
+      context.client,
+      'variants.visible.transition',
+      bind,
+    );
+    out.push(['variants', obj([['visible', obj([['transition', timing]])]])]);
   }
   const parent = context.staggerChild;
   if (parent) {
     out.push([
       'variants',
       obj([
-        ['hidden', obj(keyframeEntries(parent.from ?? {}))],
+        ['hidden', obj(keyframeEntries(parent.from ?? {}, 'variants.hidden', bind))],
         [
           'visible',
           obj([
-            ...endEntries(parent.to, true),
-            ['transition', obj(transitionEntries(parent.transition!))],
+            ...endEntries(parent.to, true, 'variants.visible', bind),
+            [
+              'transition',
+              obj(transitionEntries(parent.transition!, 'variants.visible.transition', bind)),
+            ],
           ]),
         ],
       ]),
@@ -214,26 +261,35 @@ export function motionProps(
       out.push([
         name,
         obj([
-          ...keyframeEntries(effect.to),
+          ...keyframeEntries(effect.to, name, bind),
           // No transition written means none wanted: Motion's default timing applies.
           ...(effect.transition
-            ? ([['transition', obj(transitionEntries(effect.transition))]] as [string, string][])
+            ? ([
+                [
+                  'transition',
+                  obj(transitionEntries(effect.transition, `${name}.transition`, bind)),
+                ],
+              ] as [string, string][])
             : []),
         ]),
       ]);
     }
   }
   if (entrance && !staggered) {
-    out.push(['transition', obj(transitionEntries(entrance.transition!))]);
+    out.push(['transition', obj(transitionEntries(entrance.transition!, 'transition', bind))]);
   } else if (loop) {
+    const repeatDelay = loop.loop?.repeatDelay;
     out.push([
       'transition',
       obj([
-        ...transitionEntries(loop.transition!),
+        ...transitionEntries(loop.transition!, 'transition', bind),
         ['repeat', 'Infinity'],
         ['repeatType', str(loop.loop?.repeatType ?? 'loop')],
-        ...(loop.loop?.repeatDelay
-          ? ([['repeatDelay', num(loop.loop.repeatDelay)]] as [string, string][])
+        ...(repeatDelay || bind('transition.repeatDelay')
+          ? ([['repeatDelay', bind('transition.repeatDelay') ?? num(repeatDelay ?? 0)]] as [
+              string,
+              string,
+            ][])
           : []),
       ]),
     ]);
@@ -243,68 +299,11 @@ export function motionProps(
 
 // ---------------------------------------------------------------- reading
 
-export class NotLiteral extends Error {}
-
-/**
- * Evaluates an expression made only of literals. Anything else is not ours to interpret.
- * Nothing is ever executed: an identifier, call or spread throws `NotLiteral`.
- */
-export function literal(node: AnyNode, call?: (node: AnyNode) => unknown): unknown {
-  const literal_ = (n: AnyNode): unknown => literal(n, call);
-  switch (node.type) {
-    case 'CallExpression':
-      if (call) return call(node);
-      throw new NotLiteral();
-    case 'NumericLiteral':
-    case 'StringLiteral':
-    case 'BooleanLiteral':
-      return node.value;
-    case 'NullLiteral':
-      return null;
-    case 'Identifier':
-      if (node.name === 'Infinity') return Infinity;
-      throw new NotLiteral();
-    case 'UnaryExpression': {
-      const value = literal_(node.argument);
-      if (node.operator === '-' && typeof value === 'number') return -value;
-      throw new NotLiteral();
-    }
-    case 'TemplateLiteral':
-      if (node.expressions.length === 0) return node.quasis[0]!.value.cooked;
-      throw new NotLiteral();
-    case 'ArrayExpression':
-      return node.elements.map((el) => {
-        if (!el || el.type === 'SpreadElement') throw new NotLiteral();
-        return literal_(el);
-      });
-    case 'ObjectExpression': {
-      const out: Record<string, unknown> = {};
-      for (const prop of node.properties) {
-        if (prop.type !== 'ObjectProperty' || prop.computed) throw new NotLiteral();
-        const key =
-          prop.key.type === 'Identifier'
-            ? prop.key.name
-            : prop.key.type === 'StringLiteral'
-              ? prop.key.value
-              : undefined;
-        if (key === undefined) throw new NotLiteral();
-        out[key] = literal_(prop.value);
-      }
-      return out;
-    }
-    case 'TSAsExpression':
-    case 'TSSatisfiesExpression':
-    case 'ParenthesizedExpression':
-      return literal_(node.expression);
-    default:
-      throw new NotLiteral();
-  }
-}
-
 /** A `stagger(...)` call found while reading variants. A class, so no literal can pass for one. */
 class StaggerCall {
   constructor(
-    readonly each: number,
+    /** A prop's name and default when the component sets it per use (task L.3). */
+    readonly each: number | PropRef,
     readonly from?: 'first' | 'last' | 'center',
   ) {}
 }
@@ -312,9 +311,10 @@ const STAGGER_FROM = new Set(['first', 'last', 'center']);
 
 /**
  * Accepts exactly `stagger(<number>)` and `stagger(<number>, { from })`, where `stagger` is
- * imported from Motion. Any other call is not ours to interpret (ADR-007).
+ * imported from Motion. Any other call is not ours to interpret (ADR-007). The number may
+ * be one of the component's props.
  */
-function staggerCall(tree: NextSourceTree) {
+function staggerCall(tree: NextSourceTree, props?: ReadonlyMap<string, unknown>) {
   return (node: AnyNode): StaggerCall => {
     if (node.type !== 'CallExpression' || node.callee.type !== 'Identifier') {
       throw new NotLiteral();
@@ -325,8 +325,10 @@ function staggerCall(tree: NextSourceTree) {
     }
     const [each, options, ...rest] = node.arguments;
     if (!each || rest.length > 0 || each.type === 'SpreadElement') throw new NotLiteral();
-    const value = literal(each);
-    if (typeof value !== 'number') throw new NotLiteral();
+    const value = literal(each, props ? { props } : {});
+    const n = value instanceof PropRef ? value.value : value;
+    if (typeof n !== 'number') throw new NotLiteral();
+    if (!(value instanceof PropRef) && typeof value !== 'number') throw new NotLiteral();
     if (!options) return new StaggerCall(value);
     if (options.type === 'SpreadElement') throw new NotLiteral();
     const opts = literal(options);
@@ -376,10 +378,61 @@ export function readAnimations(tree: NextSourceTree, node: NextNode): ReadResult
 
 function readOwnAnimations(tree: NextSourceTree, node: NextNode): ReadResult {
   if (!node.name.startsWith('motion.')) return { effects: [], custom: false };
-  const custom: ReadResult = { effects: [], custom: true };
   const props = readOwned(tree, node);
-  if (!props) return custom;
+  if (!props) return { effects: [], custom: true };
+  const read = readFromProps(tree, node, props);
+  if (read.custom) return read;
+  const perUse = { ...read.perUse };
+  for (const [path, name] of Object.entries(props.bound)) {
+    const at = irPathOf(path, read.effects);
+    if (at) perUse[at] = name;
+  }
+  return {
+    ...read,
+    ...(Object.keys(props.bound).length > 0 ? { bound: props.bound } : {}),
+    ...(Object.keys(perUse).length > 0 ? { perUse } : {}),
+  };
+}
 
+/** Where a value at a code path lives in the IR, for the studio's "Set per use" (task L.3). */
+function irPathOf(path: string, effects: Animation[]): string | undefined {
+  const [head, ...rest] = path.split('.');
+  const tail = rest.join('.');
+  const find = (...triggers: Trigger[]) => effects.find((e) => triggers.includes(e.trigger));
+  const base = find('appear', 'inView', 'loop');
+  switch (head) {
+    case 'initial':
+      return base && `${base.trigger}.from.${tail}`;
+    case 'animate': {
+      const e = find('appear', 'loop');
+      return e && `${e.trigger}.to.${tail}`;
+    }
+    case 'whileInView':
+      return find('inView') && `inView.to.${tail}`;
+    case 'viewport':
+      return find('inView') && `inView.viewport.${tail}`;
+    case 'transition':
+      if (!base) return undefined;
+      if (base.trigger === 'loop' && tail === 'repeatDelay') return 'loop.loop.repeatDelay';
+      return `${base.trigger}.transition.${tail}`;
+    case 'whileHover':
+    case 'whileTap': {
+      const trigger = head === 'whileHover' ? 'hover' : 'press';
+      if (!find(trigger)) return undefined;
+      return rest[0] === 'transition' ? `${trigger}.${tail}` : `${trigger}.to.${tail}`;
+    }
+    case 'variants': {
+      // On a stagger parent only its timing is in its own variants.
+      const e = effects.find((x) => x.stagger);
+      return e && `${e.trigger}.stagger.each`;
+    }
+    default:
+      return undefined;
+  }
+}
+
+function readFromProps(tree: NextSourceTree, node: NextNode, props: OwnedProps): ReadResult {
+  const custom: ReadResult = { effects: [], custom: true };
   try {
     const { initial, animate, whileInView, viewport, variants, transition } = props;
     const entranceProps = [initial, animate, whileInView, viewport, transition];
@@ -447,13 +500,43 @@ function readOwnAnimations(tree: NextSourceTree, node: NextNode): ReadResult {
   }
 }
 
-type OwnedProps = Partial<Record<(typeof OWNED)[number], unknown>>;
+type OwnedProps = Partial<Record<(typeof OWNED)[number], unknown>> & {
+  /** Code path -> prop name, for the values set per use (task L.3). */
+  bound: Record<string, string>;
+};
+
+/**
+ * Replaces each `PropRef` in a read value with its default, noting where it was. Only a
+ * single value can be set per use: a prop standing for a whole object is not ours.
+ */
+function unwrap(value: unknown, path: string, bound: Record<string, string>): unknown {
+  if (value instanceof PropRef) {
+    if (!['number', 'string', 'boolean'].includes(typeof value.value)) throw new NotLiteral();
+    bound[path] = value.name;
+    return value.value;
+  }
+  if (value instanceof StaggerCall) {
+    if (!(value.each instanceof PropRef)) return value;
+    bound[`${path}.each`] = value.each.name;
+    return new StaggerCall(value.each.value as number, value.from);
+  }
+  if (Array.isArray(value)) return value.map((v, i) => unwrap(v, `${path}.${i}`, bound));
+  if (isRecord(value)) {
+    return Object.fromEntries(
+      Object.entries(value).map(([k, v]) => [k, unwrap(v, `${path}.${k}`, bound)]),
+    );
+  }
+  return value;
+}
 
 /** The values of the props this module owns, or `null` if the element has foreign ones. */
 function readOwned(tree: NextSourceTree, node: NextNode): OwnedProps | null {
   if (node.attributes.some((a) => a.name === null || FOREIGN.has(a.name))) return null;
+  // The component this element is in: its props may be used as values (task L.3).
+  const props = tree.components[node.jsxPath[0]!]?.propDefaults;
+  const withProps = props && props.size > 0 ? props : undefined;
   try {
-    const out: OwnedProps = {};
+    const out: OwnedProps = { bound: {} };
     for (const name of OWNED) {
       const attr = node.attributes.find((a) => a.name === name);
       if (!attr?.value) {
@@ -465,7 +548,11 @@ function readOwned(tree: NextSourceTree, node: NextNode): OwnedProps | null {
       if (attr.value.kind === 'string') out[name] = text;
       else {
         const expr = parseExpression(text, { plugins: ['typescript', 'jsx'] });
-        out[name] = literal(expr, name === 'variants' ? staggerCall(tree) : undefined);
+        const options: LiteralOptions = {
+          ...(withProps ? { props: withProps } : {}),
+          ...(name === 'variants' ? { call: staggerCall(tree, withProps) } : {}),
+        };
+        out[name] = unwrap(literal(expr, options), name, out.bound);
       }
     }
     return out;
@@ -519,7 +606,9 @@ function asStaggerParent(v: unknown): Animation['stagger'] | undefined {
   const t = visible.transition;
   if (!isRecord(t) || t instanceof StaggerCall) return undefined;
   if (t.delayChildren instanceof StaggerCall && keysAre(t, ['delayChildren'])) {
-    const { each, from } = t.delayChildren;
+    // A prop for `each` has been replaced by its default when the variants were read.
+    const { from } = t.delayChildren;
+    const each = t.delayChildren.each as number;
     return from && from !== 'first' ? { each, from } : { each };
   }
   if (
@@ -564,6 +653,8 @@ function readStaggerParent(
   const children = staggerTargets(node);
   if (children.length === 0) return { effects: [], custom: true };
   let states: ReturnType<typeof asStaggerChild> | undefined;
+  // The children's values set per use belong to this entrance (task L.3).
+  const childBound: Record<string, string> = {};
   for (const child of children) {
     const own = child.name.startsWith('motion.') ? readOwned(tree, child) : null;
     if (!own || own.variants === undefined) return { effects: [], custom: true };
@@ -575,6 +666,7 @@ function readStaggerParent(
       return { effects: [], custom: true };
     }
     states = found;
+    Object.assign(childBound, own.bound);
   }
   const view =
     inView && viewport !== undefined
@@ -588,7 +680,18 @@ function readStaggerParent(
     ...view,
     stagger,
   } as Animation;
-  return checked([entrance, ...readGestures(props)]);
+  const read = checked([entrance, ...readGestures(props)]);
+  if (read.custom) return read;
+  const trigger = entrance.trigger;
+  const perUse: Record<string, string> = {};
+  for (const [path, name] of Object.entries(childBound)) {
+    const [, state, ...rest] = path.split('.');
+    const tail = rest.join('.');
+    if (state === 'hidden') perUse[`${trigger}.from.${tail}`] = name;
+    else if (rest[0] === 'transition') perUse[`${trigger}.${tail}`] = name;
+    else perUse[`${trigger}.to.${tail}`] = name;
+  }
+  return Object.keys(perUse).length > 0 ? { ...read, perUse } : read;
 }
 
 // ---------------------------------------------------------------- writing
@@ -670,7 +773,12 @@ export function setAnimation(
   const parentStagger = current.inStagger
     ? readAnimations(tree, findParent(tree, node)!).effects.find((e) => e.stagger)
     : undefined;
-  const own = { client, ...(parentStagger ? { staggerChild: parentStagger } : {}) };
+  const own = {
+    client,
+    ...(parentStagger ? { staggerChild: parentStagger } : {}),
+    // Values a component sets per use stay its prop names (task L.3).
+    ...(current.bound ? { bound: current.bound } : {}),
+  };
   const edits: ElementEdit[] = [
     { node, before: motionProps(current.effects, own), after: motionProps(effects, own) },
   ];
@@ -709,7 +817,11 @@ export function setAnimation(
         continue;
       }
       const gestures = read.effects.filter((e) => TRIGGER_GROUP[e.trigger] === 'gesture');
-      const ctx = (s: Animation | undefined) => ({ client, ...(s ? { staggerChild: s } : {}) });
+      const ctx = (s: Animation | undefined) => ({
+        client,
+        ...(s ? { staggerChild: s } : {}),
+        ...(read.bound ? { bound: read.bound } : {}),
+      });
       edits.push({
         node: child,
         before: motionProps(read.effects, ctx(oldStagger)),

@@ -8,7 +8,7 @@ import {
   type Rejection,
   type Splice,
 } from '@openstudio/core';
-import { literal } from './motion.js';
+import { literal } from './literal.js';
 import { findParent, type NextNode, type NextSourceTree } from './parse.js';
 import { printLiteral } from './print.js';
 

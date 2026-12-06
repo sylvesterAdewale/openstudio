@@ -75,6 +75,11 @@ export type OutlineNode = {
   animationLocked: boolean;
   /** Animated by its parent's stagger: its entrance is edited on the parent. */
   inStagger: boolean;
+  /**
+   * Values its component sets per use, by IR path (`appear.transition.delay`) -> prop
+   * name (task L.3). Each instance may pass its own; the Props panel edits them.
+   */
+  perUse: Record<string, string>;
   /** Its own literal text, shortened, for labels in Layers. `null` when it has none. */
   text: string | null;
   children: OutlineNode[];
@@ -676,6 +681,7 @@ export class Project {
       effects: motion.effects,
       animationLocked: motion.custom,
       inStagger: motion.inStagger ?? false,
+      perUse: motion.perUse ?? {},
       text: textOf(tree.code, node),
       classes: node.classSegments
         ? node.classSegments.flatMap((r) =>

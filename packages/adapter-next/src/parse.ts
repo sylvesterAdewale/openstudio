@@ -10,6 +10,7 @@ import {
   type AnyNode,
 } from './ast.js';
 import { fileIdFor, hashContent } from './hash.js';
+import { literal } from './literal.js';
 
 export type NextAttribute = {
   /** `null` for a spread (`{...props}`). */
@@ -41,7 +42,17 @@ export type NextNode = Omit<SourceNode, 'children'> & {
   classSegments: Range[] | null;
 };
 
-export type NextComponent = { name: string; range: Range; roots: NextNode[] };
+export type NextComponent = {
+  name: string;
+  range: Range;
+  roots: NextNode[];
+  /**
+   * The props destructured in the signature with a literal default
+   * (`{ delay = 0.2 }`), by name. Motion code may use them as values "set per use"
+   * (task L.3). A name declared again inside the component is left out.
+   */
+  propDefaults: Map<string, unknown>;
+};
 
 export type NextSourceTree = Omit<SourceTree, 'components'> & {
   components: NextComponent[];
@@ -158,7 +169,7 @@ export function parseSource(relativePath: string, code: string): NextSourceTree 
       if (roots.length > 0) {
         const own = 'id' in node && node.id ? node.id.name : undefined;
         const key = 'key' in node && node.key.type === 'Identifier' ? node.key.name : undefined;
-        addComponent(own ?? hint ?? key ?? 'default', range(node), roots);
+        addComponent(own ?? hint ?? key ?? 'default', range(node), roots, propDefaults(node));
       }
       return;
     }
@@ -173,11 +184,13 @@ export function parseSource(relativePath: string, code: string): NextSourceTree 
     name: string,
     componentRange: Range,
     roots: (t.JSXElement | t.JSXFragment)[],
+    props: Map<string, unknown> = new Map(),
   ) => {
     const index = tree.components.length;
     tree.components.push({
       name,
       range: componentRange,
+      propDefaults: props,
       roots: roots.map((root, i) =>
         buildNode(root, [index, i], { structure: false, reason: 'root' }, code),
       ),
@@ -188,6 +201,46 @@ export function parseSource(relativePath: string, code: string): NextSourceTree 
   if (moduleRoots.length > 0) addComponent('(module)', range(program), moduleRoots);
 
   return tree;
+}
+
+/** `function X({ a = 1, b = 'x' })`: the destructured props with literal defaults. */
+function propDefaults(fn: AnyNode): Map<string, unknown> {
+  const out = new Map<string, unknown>();
+  if (!('params' in fn) || !Array.isArray(fn.params)) return out;
+  const first = fn.params[0] as AnyNode | undefined;
+  if (first?.type !== 'ObjectPattern') return out;
+  for (const prop of first.properties) {
+    if (prop.type !== 'ObjectProperty' || prop.computed) continue;
+    if (prop.value.type !== 'AssignmentPattern' || prop.value.left.type !== 'Identifier') continue;
+    try {
+      out.set(prop.value.left.name, literal(prop.value.right));
+    } catch {
+      // A computed default is not a value the studio can show.
+    }
+  }
+  // A name bound again inside the component may not mean the prop where it is used.
+  const seen = new Set<string>();
+  const bind = (node: AnyNode | null | undefined): void => {
+    if (!node) return;
+    if (node.type === 'Identifier') seen.add(node.name);
+    else if (node.type === 'ObjectPattern') {
+      for (const p of node.properties) bind(p.type === 'RestElement' ? p.argument : p.value);
+    } else if (node.type === 'ArrayPattern') node.elements.forEach((el) => bind(el));
+    else if (node.type === 'AssignmentPattern') bind(node.left);
+    else if (node.type === 'RestElement') bind(node.argument);
+  };
+  const walk = (node: AnyNode): void => {
+    if (node.type === 'VariableDeclarator') bind(node.id);
+    else if (node.type === 'CatchClause') bind(node.param);
+    else if (node !== fn && isFunction(node)) {
+      if ('params' in node) node.params.forEach((p) => bind(p as AnyNode));
+      if ('id' in node && node.id) bind(node.id);
+    }
+    for (const child of childNodes(node)) walk(child);
+  };
+  if ('body' in fn && fn.body) walk(fn.body as AnyNode);
+  for (const name of seen) out.delete(name);
+  return out;
 }
 
 /**

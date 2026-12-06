@@ -356,9 +356,22 @@ function EffectEditor({
   const isHeld = useStudio(
     (s) => s.held !== null && s.held.id === s.selection?.id && s.held.trigger === effect.trigger,
   );
+  // Values the component sets per use (task L.3): its code keeps the prop names.
+  const perUse = useStudio((s) =>
+    s.selection ? locate(s.files, s.selection.id)?.node.perUse : undefined,
+  );
+  const setPerUse = Object.entries(perUse ?? {})
+    .filter(([path]) => path.startsWith(`${effect.trigger}.`))
+    .map(([path, name]) => `${name} (${path.slice(effect.trigger.length + 1)})`);
 
   return (
     <div className="flex flex-col gap-1.5">
+      {setPerUse.length > 0 && (
+        <p className="text-fg-3">
+          Set per use: {setPerUse.join(', ')}. Each instance can pass its own; edits here keep these
+          as props.
+        </p>
+      )}
       {presets.length > 0 && (
         <>
           <SubHead>Preset</SubHead>
