@@ -1,6 +1,7 @@
 import { describeProps, parseSource, readAnimations, allNodes } from '@openstudio/next';
 import { describe, expect, it } from 'vitest';
-import { componentSource, LIBRARY } from '../src/index.js';
+import { LIBRARY } from '../src/index.js';
+import { componentSource } from '../src/source.js';
 
 /**
  * Every library component must be fully editable in the studio (Phase 2.5 exit gate): it

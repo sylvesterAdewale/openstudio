@@ -15,6 +15,7 @@
     "@openstudio/core": "workspace:*",
     "@openstudio/next": "workspace:*",
     "@openstudio/tailwind": "workspace:*",
+    "@openstudio/ui": "workspace:*",
     "lucide-react": "^1.72.0",
     "motion": "14.14.0",
     "react": "^19.3.1",

@@ -25,7 +25,8 @@ import {
   type Preset,
   type LibraryEntry,
 } from '@openstudio/core';
-import { componentSource, LIBRARY } from '@openstudio/ui';
+import { LIBRARY } from '@openstudio/ui';
+import { componentSource } from '@openstudio/ui/source';
 import {
   addPresetSplice,
   addProvider,

@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { NodeRef } from '@openstudio/core';
 import { findByPath, parseSource } from '@openstudio/next';
-import { componentSource } from '@openstudio/ui';
+import { componentSource } from '@openstudio/ui/source';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { Project } from '../src/index.js';
 

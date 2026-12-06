@@ -2,8 +2,10 @@ import type { NewNode } from '@openstudio/core';
 import type { OutlineNode } from '@openstudio/engine';
 import { Lock, Plus } from 'lucide-react';
 import { useState, type DragEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { locate, useStudio } from '../store.js';
-import { cx } from '../ui.js';
+import { cx, Segmented } from '../ui.js';
+import { LibraryList } from './Library.js';
 
 /** What Insert can add. Plain elements with Tailwind classes, nothing custom. */
 const INSERTS: { label: string; node: NewNode }[] = [
@@ -48,11 +50,18 @@ function Heading({ children, action }: { children: ReactNode; action?: ReactNode
   );
 }
 
-/** Adds a new element as the last child of whatever is selected. */
+/**
+ * Adds a new element, or a component from the OpenStudio UI library, as the last child of
+ * whatever is selected.
+ */
 function InsertMenu() {
   const selection = useStudio((s) => s.selection);
   const run = useStudio((s) => s.run);
-  const [open, setOpen] = useState(false);
+  const [tab, setTab] = useState<'elements' | 'library'>('elements');
+  // Where the menu opens: beside the panel, which scrolls and so would clip it.
+  const [at, setAt] = useState<{ top: number; left: number } | null>(null);
+  const open = at !== null;
+  const setOpen = (next: boolean) => setAt(next ? at : null);
   return (
     <div className="relative">
       <button
@@ -62,36 +71,56 @@ function InsertMenu() {
         title={
           selection ? 'Insert inside the selected element' : 'Select an element to insert into'
         }
-        onClick={() => setOpen(!open)}
+        onClick={(event) => {
+          const panel = event.currentTarget.closest('aside')!.getBoundingClientRect();
+          const button = event.currentTarget.getBoundingClientRect();
+          setAt(open ? null : { top: button.top, left: panel.right + 8 });
+        }}
         className="grid size-6 place-items-center rounded-control text-fg-2 hover:bg-control hover:text-fg"
       >
         <Plus size={13} />
       </button>
-      {open && (
-        <div
-          role="group"
-          aria-label="Insert"
-          className="absolute top-7 right-0 z-10 flex w-44 flex-col gap-0.5 rounded-card border border-line bg-panel p-1 shadow-2xl shadow-black/60"
-        >
-          {INSERTS.map((item) => (
-            <button
-              key={item.label}
-              type="button"
-              disabled={!selection}
-              onClick={() => {
-                setOpen(false);
-                void run({ kind: 'insert', node: item.node });
-              }}
-              className="flex h-7 items-center rounded-control px-2 text-left text-fg-2 enabled:hover:bg-control enabled:hover:text-fg disabled:opacity-40"
-            >
-              {item.label}
-            </button>
-          ))}
-          <p className="px-2 pt-1 pb-1 text-fg-3">
-            {selection ? 'Adds inside the selection, at the end.' : 'Select an element first.'}
-          </p>
-        </div>
-      )}
+      {at &&
+        createPortal(
+          <div
+            role="group"
+            aria-label="Insert"
+            style={{ top: at.top, left: at.left }}
+            className="fixed z-30 flex w-72 flex-col gap-0.5 rounded-card border border-line bg-panel p-1.5 shadow-2xl shadow-black/60"
+          >
+            <div className="mb-1 flex">
+              <Segmented
+                label="Insert from"
+                value={tab}
+                onChange={setTab}
+                options={[
+                  { value: 'elements', label: 'Elements' },
+                  { value: 'library', label: 'Library' },
+                ]}
+              />
+            </div>
+            {tab === 'library' && <LibraryList onPick={() => setOpen(false)} />}
+            {tab === 'elements' &&
+              INSERTS.map((item) => (
+                <button
+                  key={item.label}
+                  type="button"
+                  disabled={!selection}
+                  onClick={() => {
+                    setOpen(false);
+                    void run({ kind: 'insert', node: item.node });
+                  }}
+                  className="flex h-7 items-center rounded-control px-2 text-left text-fg-2 enabled:hover:bg-control enabled:hover:text-fg disabled:opacity-40"
+                >
+                  {item.label}
+                </button>
+              ))}
+            <p className="px-2 pt-1 pb-1 text-fg-3">
+              {selection ? 'Adds inside the selection, at the end.' : 'Select an element first.'}
+            </p>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

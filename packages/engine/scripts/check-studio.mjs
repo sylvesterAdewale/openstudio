@@ -202,6 +202,66 @@ try {
   await desktop.locator('section.grid > h2').waitFor({ state: 'detached', timeout: 15000 });
   check('undo removes it again', readFileSync(pageFile, 'utf8') === original);
 
+  // L.5: the Library tab draws each component live, and adds it with its file and import.
+  await row('section').click();
+  await page.getByRole('button', { name: 'Insert', exact: true }).click();
+  const insertGroup = page.getByRole('group', { name: 'Insert' });
+  await insertGroup.getByRole('radio', { name: 'Library' }).click();
+  const thumb = insertGroup.locator('[data-library-thumbnail="text-reveal"]');
+  await thumb.hover();
+  check(
+    'the Library tab draws Text reveal live, and it ends fully shown',
+    await page
+      .waitForFunction(
+        () => {
+          const spans = document.querySelectorAll('[data-library-thumbnail="text-reveal"] span');
+          return (
+            spans.length > 3 && [...spans].every((s) => Number(getComputedStyle(s).opacity) === 1)
+          );
+        },
+        null,
+        { timeout: 5000 },
+      )
+      .then(
+        () => true,
+        () => false,
+      ),
+  );
+  await shot('insert-library');
+  await insertGroup.getByRole('button', { name: 'Add Text reveal' }).click();
+  const libraryFile = path.join(root, 'components/ui/text-reveal.tsx');
+  let inserted = false;
+  for (let i = 0; i < 80 && !inserted; i++) {
+    inserted = readFileSync(pageFile, 'utf8').includes('        <TextReveal />\n      </section>');
+    if (!inserted) await page.waitForTimeout(100);
+  }
+  check(
+    'adding it writes components/ui/text-reveal.tsx, imports it and inserts it',
+    inserted,
+    readFileSync(pageFile, 'utf8').split('\n').slice(0, 6).join(' / '),
+  );
+  check(
+    'the file and the import are there',
+    existsSync(libraryFile) &&
+      /import \{ TextReveal \} from ['"](@\/|\.\.\/)components\/ui\/text-reveal['"]/.test(
+        readFileSync(pageFile, 'utf8'),
+      ),
+  );
+  check(
+    'the page shows it',
+    await desktop
+      .getByText('people', { exact: false })
+      .first()
+      .waitFor({ timeout: 20000 })
+      .then(
+        () => true,
+        () => false,
+      ),
+  );
+  await undoFromCanvas();
+  check('one undo takes the component and its import out', await fileBecomes(original));
+  rmSync(path.join(root, 'components/ui'), { recursive: true, force: true });
+
   await row('Counter').dragTo(row('section'), { targetPosition: { x: 60, y: 3 } });
   await page.getByRole('heading', { name: 'Counter', exact: true }).waitFor({ timeout: 15000 });
   const counterLine = '      <Counter />\n';
