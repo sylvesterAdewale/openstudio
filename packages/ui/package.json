@@ -1,0 +1,33 @@
+{
+  "name": "@openstudio/ui",
+  "version": "0.0.0",
+  "description": "The OpenStudio UI library: animated components that the studio copies into a project as plain source, and can edit.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "components"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@openstudio/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@openstudio/next": "workspace:*",
+    "@types/node": "^26.6.6",
+    "@types/react": "^19.3.0",
+    "motion": "^14.14.0",
+    "react": "^19.3.1"
+  }
+}

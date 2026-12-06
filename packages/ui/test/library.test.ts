@@ -1,0 +1,63 @@
+import { describeProps, parseSource, readAnimations, allNodes } from '@openstudio/next';
+import { describe, expect, it } from 'vitest';
+import { componentSource, LIBRARY } from '../src/index.js';
+
+/**
+ * Every library component must be fully editable in the studio (Phase 2.5 exit gate): it
+ * parses, imports nothing from OpenStudio, and every animated element in it reads back as
+ * effects the studio can edit, never as custom code.
+ */
+describe.each(LIBRARY.map((e) => [e.id, e] as const))('%s', (id, entry) => {
+  const source = componentSource(id);
+  const tree = parseSource(`components/ui/${id}.tsx`, source);
+
+  it('parses, is a client file, and imports nothing from OpenStudio', () => {
+    expect(tree.syntaxError).toBeUndefined();
+    expect(tree.isClient).toBe(true);
+    expect(source).not.toMatch(/@openstudio\//);
+    expect(tree.exportMap.get(entry.export)).toBe(entry.export);
+  });
+
+  it('reads back as editable effects, never custom code', () => {
+    const animated = [...allNodes(tree)].filter((n) => n.name.startsWith('motion.'));
+    expect(animated.length).toBeGreaterThan(0);
+    for (const node of animated) {
+      const read = readAnimations(tree, node);
+      expect(read.custom, `<${node.name}> at ${JSON.stringify(node.jsxPath)}`).toBe(false);
+      expect(read.effects.length > 0 || read.inStagger, node.name).toBeTruthy();
+    }
+  });
+
+  it('describes at least one editable prop, each with a default', () => {
+    const props = describeProps(source, entry.export);
+    expect(props.length).toBeGreaterThan(0);
+    for (const p of props) expect(p.default, p.name).toBeDefined();
+  });
+
+  it('has a usage that parses', () => {
+    const page = parseSource(
+      'app/page.tsx',
+      `export default function P() { return ${entry.usage}; }`,
+    );
+    expect(page.syntaxError).toBeUndefined();
+  });
+});
+
+describe('Text reveal', () => {
+  it('sets its timing per use', () => {
+    const tree = parseSource('components/ui/text-reveal.tsx', componentSource('text-reveal'));
+    const p = [...allNodes(tree)].find((n) => n.name === 'motion.p')!;
+    expect(readAnimations(tree, p).perUse).toEqual({
+      'inView.stagger.each': 'each',
+      'inView.from.y': 'rise',
+      'inView.transition.duration': 'duration',
+    });
+    expect(describeProps(componentSource('text-reveal'), 'TextReveal').map((p) => p.name)).toEqual([
+      'text',
+      'by',
+      'each',
+      'rise',
+      'duration',
+    ]);
+  });
+});
