@@ -34,12 +34,8 @@ describe.each(LIBRARY.map((e) => [e.id, e] as const))('%s', (id, entry) => {
     for (const p of props) expect(p.default, p.name).toBeDefined();
   });
 
-  it('has a usage that parses', () => {
-    const page = parseSource(
-      'app/page.tsx',
-      `export default function P() { return ${entry.usage}; }`,
-    );
-    expect(page.syntaxError).toBeUndefined();
+  it('inserts the component it describes', () => {
+    expect(entry.node.tag).toBe(entry.export);
   });
 });
 

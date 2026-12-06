@@ -23,7 +23,9 @@ import {
   PresetSchema,
   presetId,
   type Preset,
+  type LibraryEntry,
 } from '@openstudio/core';
+import { componentSource, LIBRARY } from '@openstudio/ui';
 import {
   addPresetSplice,
   addProvider,
@@ -47,6 +49,7 @@ import {
   resolveWritable,
   SCROLL_COMPONENT,
   SCROLL_FILE,
+  scrollImport,
   setAnimation,
   staggerTargets,
   printNewNode,
@@ -183,6 +186,7 @@ export class Project {
 
   async applyOp(id: string, op: EditOp): Promise<Reply> {
     if (op.kind === 'createRoute') return this.createRoute(id, op.path, op.layout ?? false);
+    if (op.kind === 'addFromLibrary') return this.addFromLibrary(id, op);
     const ref =
       'target' in op
         ? op.target
@@ -537,6 +541,86 @@ export class Project {
       ];
     }
     return reply;
+  }
+
+  /**
+   * Adds a component from the OpenStudio UI library (Phase 2.5): its file goes into
+   * `components/ui/` once, then it is inserted as an ordinary `insert` with its import, which
+   * is the one undo step. Like ScrollEffect, the file is shared and not part of undo.
+   */
+  private async addFromLibrary(
+    id: string,
+    op: Extract<EditOp, { kind: 'addFromLibrary' }>,
+  ): Promise<Reply> {
+    const entry = LIBRARY.find((e) => e.id === op.id);
+    if (!entry) return this.rejected(id, reject('unsupported', `No library component "${op.id}"`));
+    const file = this.fileIds.get(op.parent.fileId);
+    if (!file) return this.rejected(id, reject('stale-target', 'Unknown file, select again'));
+    const libraryFile = await this.ensureLibraryFile(entry);
+    if (isRejection(libraryFile)) return this.rejected(id, libraryFile);
+    const page = await this.fresh(file);
+    const from = scrollImport(page, libraryFile);
+    const taken = page.importMap.get(entry.export);
+    if (taken && taken.source !== from) {
+      return this.rejected(
+        id,
+        reject(
+          'unsupported',
+          `This file already imports a different ${entry.export} from "${taken.source}"`,
+        ),
+      );
+    }
+    return this.applyOp(id, {
+      kind: 'insert',
+      parent: op.parent,
+      index: op.index,
+      node: { ...entry.node, import: { name: entry.export, from } },
+    });
+  }
+
+  /**
+   * Writes a library component's file if it is not there yet, formatted with the project's
+   * Prettier, and returns its path. A file already there that exports the component is used
+   * as it is (it may hold the user's own changes); any other file of that name is never
+   * overwritten, and the add is refused.
+   */
+  private async ensureLibraryFile(entry: LibraryEntry): Promise<string | Rejection> {
+    const base = this.files().some((f) => f.startsWith('src/app/')) ? 'src/' : '';
+    const file = `${base}components/ui/${entry.id}.tsx`;
+    const full = resolveWritable(this.root, file);
+    if (typeof full !== 'string') return full;
+    const existing = await readFile(full, 'utf8').catch(() => undefined);
+    if (existing !== undefined) {
+      const tree = await this.load(file);
+      if (tree.exportMap.has(entry.export)) return file;
+      return reject(
+        'unsupported',
+        `${file} already exists and is not the library's ${entry.name}. Rename that file to add ${entry.name}`,
+      );
+    }
+    let source = componentSource(entry.id);
+    try {
+      const prettier = await import('prettier');
+      const config = (await prettier.resolveConfig(full)) ?? {};
+      source = await prettier.format(source, { ...config, filepath: full });
+    } catch {
+      // Unformatted is still correct code.
+    }
+    if (parseSource(file, source).syntaxError) {
+      return reject('would-not-parse', `The library's ${entry.name} could not be prepared`);
+    }
+    try {
+      await mkdir(path.dirname(full), { recursive: true });
+      await writeFile(full, source, { flag: 'wx' });
+      this.ownWrites.set(file, hashContent(source));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    }
+    const tree = await this.load(file);
+    if (!tree.exportMap.has(entry.export)) {
+      return reject('unsupported', `${file} was written by someone else just now. Try again`);
+    }
+    return file;
   }
 
   /**

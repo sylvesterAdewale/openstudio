@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { NewNodeSchema } from './node.js';
 
 /**
  * The OpenStudio UI library (Phase 2.5): animated components copied into a project as
@@ -24,8 +25,11 @@ export const LibraryEntrySchema = z.object({
   export: z.string().regex(/^[A-Z][A-Za-z0-9]*$/),
   description: z.string().min(1),
   category: z.enum(LIBRARY_CATEGORIES),
-  /** The JSX inserted into a page, using the component's defaults: `<TextReveal />`. */
-  usage: z.string().min(1),
+  /**
+   * What is inserted into a page: the component with its defaults (`<TextReveal />`), and
+   * any children it shows. The engine adds the import.
+   */
+  node: NewNodeSchema,
 });
 export type LibraryEntry = z.infer<typeof LibraryEntrySchema>;
 

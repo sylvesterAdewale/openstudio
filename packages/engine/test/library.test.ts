@@ -1,0 +1,142 @@
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import type { NodeRef } from '@openstudio/core';
+import { findByPath, parseSource } from '@openstudio/next';
+import { componentSource } from '@openstudio/ui';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { Project } from '../src/index.js';
+
+/** Adding a component from the OpenStudio UI library (task L.4). */
+
+let root: string;
+let project: Project;
+const read = (file: string) => readFile(path.join(root, file), 'utf8');
+const PAGE = [
+  "import Link from 'next/link';",
+  '',
+  'export default function Page() {',
+  '  return (',
+  '    <main className="p-8">',
+  '      <h1>Hi</h1>',
+  '    </main>',
+  '  );',
+  '}',
+  '',
+].join('\n');
+
+const mainRef = async (): Promise<NodeRef> => {
+  const tree = parseSource('app/page.tsx', await read('app/page.tsx'));
+  const main = findByPath(tree, [0, 0])!;
+  return {
+    fileId: tree.fileId,
+    start: main.range.start,
+    jsxPath: main.jsxPath,
+    contentHash: tree.contentHash,
+  };
+};
+const add = async (id = 'text-reveal') =>
+  project.applyOp('1', { kind: 'addFromLibrary', parent: await mainRef(), index: 0, id });
+
+beforeEach(async () => {
+  if (root) await rm(root, { recursive: true, force: true });
+  root = await mkdtemp(path.join(os.tmpdir(), 'openstudio-library-'));
+  await mkdir(path.join(root, 'app'), { recursive: true });
+  await writeFile(path.join(root, 'app/page.tsx'), PAGE);
+  await writeFile(
+    path.join(root, '.prettierrc.json'),
+    '{ "singleQuote": true, "printWidth": 100 }\n',
+  );
+  project = new Project(root);
+  await project.scan();
+});
+afterAll(() => rm(root, { recursive: true, force: true }));
+
+describe('adding from the library', () => {
+  it('writes the component into components/ui/, imports it and inserts it, as one undo step', async () => {
+    const reply = await add();
+    expect(reply.type).toBe('applied');
+    expect(await read('components/ui/text-reveal.tsx')).toBe(componentSource('text-reveal'));
+    expect(await read('app/page.tsx')).toBe(
+      PAGE.replace(
+        "'next/link';\n",
+        "'next/link';\nimport { TextReveal } from '../components/ui/text-reveal';\n",
+      ).replace('      <h1>', '      <TextReveal />\n      <h1>'),
+    );
+    // Undo takes back the insert and the import; the shared file stays.
+    expect((await project.undo('2')).type).toBe('applied');
+    expect(await read('app/page.tsx')).toBe(PAGE);
+    expect(await read('components/ui/text-reveal.tsx')).toBe(componentSource('text-reveal'));
+  });
+
+  it('formats the file with the project config', async () => {
+    await writeFile(path.join(root, '.prettierrc.json'), '{ "singleQuote": false }\n');
+    project = new Project(root);
+    await project.scan();
+    await add();
+    const written = await read('components/ui/text-reveal.tsx');
+    expect(written).toContain('import { motion, stagger } from "motion/react";');
+    expect(parseSource('components/ui/text-reveal.tsx', written).syntaxError).toBeUndefined();
+  });
+
+  it("keeps a file that is already there and exports the component, with the user's changes", async () => {
+    const own = componentSource('text-reveal').replace(
+      "text = 'Build something people love'",
+      "text = 'Mine'",
+    );
+    await mkdir(path.join(root, 'components/ui'), { recursive: true });
+    await writeFile(path.join(root, 'components/ui/text-reveal.tsx'), own);
+    expect((await add()).type).toBe('applied');
+    expect(await read('components/ui/text-reveal.tsx')).toBe(own);
+  });
+
+  it('never overwrites a different file of the same name', async () => {
+    const other = 'export function Something() { return null; }\n';
+    await mkdir(path.join(root, 'components/ui'), { recursive: true });
+    await writeFile(path.join(root, 'components/ui/text-reveal.tsx'), other);
+    const reply = await add();
+    expect(reply).toMatchObject({ type: 'rejected' });
+    expect(reply.type === 'rejected' && reply.message).toMatch(/already exists/);
+    expect(await read('components/ui/text-reveal.tsx')).toBe(other);
+    expect(await read('app/page.tsx')).toBe(PAGE);
+  });
+
+  it('uses the @/ alias when the page does, and src/ when the app is there', async () => {
+    await rm(path.join(root, 'app'), { recursive: true });
+    await mkdir(path.join(root, 'src/app'), { recursive: true });
+    await writeFile(
+      path.join(root, 'src/app/page.tsx'),
+      PAGE.replace("'next/link'", "'@/lib/link'"),
+    );
+    project = new Project(root);
+    await project.scan();
+    const tree = parseSource('src/app/page.tsx', await read('src/app/page.tsx'));
+    const main = findByPath(tree, [0, 0])!;
+    const parent = {
+      fileId: tree.fileId,
+      start: main.range.start,
+      jsxPath: main.jsxPath,
+      contentHash: tree.contentHash,
+    };
+    expect(
+      (await project.applyOp('1', { kind: 'addFromLibrary', parent, index: 0, id: 'text-reveal' }))
+        .type,
+    ).toBe('applied');
+    expect(await read('src/app/page.tsx')).toContain(
+      "import { TextReveal } from '@/components/ui/text-reveal';",
+    );
+    expect(await read('src/components/ui/text-reveal.tsx')).toBe(componentSource('text-reveal'));
+  });
+
+  it('refuses an unknown component, and a page that imports another of the same name', async () => {
+    expect((await add('nope')).type).toBe('rejected');
+    await writeFile(
+      path.join(root, 'app/page.tsx'),
+      PAGE.replace("import Link from 'next/link';", "import { TextReveal } from 'elsewhere';"),
+    );
+    project = new Project(root);
+    await project.scan();
+    const reply = await add();
+    expect(reply.type === 'rejected' && reply.message).toMatch(/different TextReveal/);
+  });
+});

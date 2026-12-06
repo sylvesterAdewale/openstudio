@@ -12,6 +12,16 @@ export const EditOpSchema = z.discriminatedUnion('kind', [
     index,
     node: NewNodeSchema,
   }),
+  /**
+   * Inserts a component from the OpenStudio UI library (Phase 2.5). The engine writes its
+   * file into components/ui/ once, then inserts it as an ordinary `insert`.
+   */
+  z.object({
+    kind: z.literal('addFromLibrary'),
+    parent: NodeRefSchema,
+    index,
+    id: z.string().min(1),
+  }),
   z.object({
     kind: z.literal('move'),
     target: NodeRefSchema,

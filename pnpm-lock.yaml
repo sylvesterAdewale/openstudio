@@ -123,6 +123,9 @@ importers:
       '@openstudio/next':
         specifier: workspace:*
         version: link:../adapter-next
+      '@openstudio/ui':
+        specifier: workspace:*
+        version: link:../ui
       chokidar:
         specifier: ^6.0.0
         version: 6.0.0

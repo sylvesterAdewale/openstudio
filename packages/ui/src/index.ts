@@ -13,7 +13,7 @@ export const LIBRARY: readonly LibraryEntry[] = [
     export: 'TextReveal',
     description: 'Words or letters rise and fade in one after another.',
     category: 'text',
-    usage: '<TextReveal />',
+    node: { tag: 'TextReveal' },
   },
 ].map((entry) => LibraryEntrySchema.parse(entry));
 
