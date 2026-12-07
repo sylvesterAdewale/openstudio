@@ -143,9 +143,9 @@ async function inProduction() {
         [id, selector],
       );
     /** Whether a value keeps changing on its own, sampled a few times. */
-    const keepsChanging = async (read) => {
+    const keepsChanging = async (read, samples = 5) => {
       const seen = new Set();
-      for (let i = 0; i < 5; i++) {
+      for (let i = 0; i < samples; i++) {
         seen.add(await read());
         await page.waitForTimeout(150);
       }
@@ -164,7 +164,15 @@ async function inProduction() {
       'thinking-dots',
       'shimmer-skeleton',
       'pulse-dot',
+      'sheen-button',
+      'orbit-icons',
     ]);
+    /** Components that answer the pointer, and the element that does. */
+    const HOVERS = {
+      'hover-card': 'div',
+      'press-button': 'button',
+      'zoom-image-card': '.h-full',
+    };
     const ENTRANCES = new Set([
       'blur-text',
       'typewriter-text',
@@ -173,6 +181,9 @@ async function inProduction() {
       'animated-list',
       'scroll-stack',
       'bounce-cards',
+      'bento-grid',
+      'logo-cloud',
+      'image-reveal',
     ]);
     const waiting = [];
     for (const entry of LIBRARY.filter((e) => ENTRANCES.has(e.id))) {
@@ -243,23 +254,26 @@ async function inProduction() {
       }
       if (LOOPS.has(id)) {
         await centre(id, 500);
-        // Every looping element's look, together: it keeps changing on its own.
-        const changes = await keepsChanging(() =>
-          page.evaluate(
-            (id) =>
-              Array.from(
-                document.querySelectorAll(
-                  `[data-library="${id}"] [style*="transform"], [data-library="${id}"] [style*="opacity"]`,
-                ),
-              )
-                // Computed, not the style attribute: Motion runs many loops on the compositor.
-                .map((el) => {
-                  const c = getComputedStyle(el);
-                  return `${c.transform} ${c.opacity}`;
-                })
-                .join('|'),
-            id,
-          ),
+        // Every looping element's look, together: it keeps changing on its own. A loop that
+        // rests between passes (Sheen button) is watched for a whole cycle.
+        const changes = await keepsChanging(
+          () =>
+            page.evaluate(
+              (id) =>
+                Array.from(
+                  document.querySelectorAll(
+                    `[data-library="${id}"] [style*="transform"], [data-library="${id}"] [style*="opacity"]`,
+                  ),
+                )
+                  // Computed, not the style attribute: Motion runs many loops on the compositor.
+                  .map((el) => {
+                    const c = getComputedStyle(el);
+                    return `${c.transform} ${c.opacity}`;
+                  })
+                  .join('|'),
+              id,
+            ),
+          id === 'sheen-button' ? 26 : 5,
         );
         check(`${name}: keeps moving on its own`, changes > 0);
         if (id === 'marquee') {
@@ -278,11 +292,9 @@ async function inProduction() {
         check(`${name}: moves as the page scrolls`, middle !== lower, `${middle} -> ${lower}`);
         continue;
       }
-      if (id === 'hover-card' || id === 'press-button') {
+      if (HOVERS[id]) {
         await centre(id, 500);
-        const target = page
-          .locator(`[data-library="${id}"] ${id === 'hover-card' ? 'div' : 'button'}`)
-          .first();
+        const target = page.locator(`[data-library="${id}"] ${HOVERS[id]}`).first();
         const rest = await target.evaluate((el) => getComputedStyle(el).transform);
         await target.hover();
         await page.waitForTimeout(600);
@@ -298,6 +310,22 @@ async function inProduction() {
           check(`${name}: pushes in while pressed`, pressed < 1, `scale ${pressed.toFixed(3)}`);
         }
         await page.mouse.move(0, 0);
+        continue;
+      }
+      if (id === 'logo-cloud') {
+        // Its logos come in and rest dim, then brighten under the pointer.
+        await centre(id);
+        const rest = (await opacities(id)).map((o) => o.opacity);
+        const logo = page.locator(`[data-library="${id}"] [style*="opacity"]`).first();
+        await logo.hover();
+        await page.waitForTimeout(500);
+        const hovered = Number(await logo.evaluate((el) => getComputedStyle(el).opacity));
+        await page.mouse.move(0, 0);
+        check(
+          `${name}: logos come in and rest dim, and brighten under the pointer`,
+          rest.length > 0 && rest.every((o) => Math.abs(o - 0.5) < 0.02) && hovered > 0.99,
+          `at rest ${rest.map((o) => o.toFixed(2)).join(' ')}, hovered ${hovered.toFixed(2)}`,
+        );
         continue;
       }
       // Entrances: they play as they come into view and end fully shown.

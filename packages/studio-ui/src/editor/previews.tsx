@@ -20,6 +20,12 @@ import { RippleRings } from '@openstudio/ui/components/ripple-rings';
 import { ShimmerSkeleton } from '@openstudio/ui/components/shimmer-skeleton';
 import { Spinner } from '@openstudio/ui/components/spinner';
 import { ThinkingDots } from '@openstudio/ui/components/thinking-dots';
+import { BentoGrid } from '@openstudio/ui/components/bento-grid';
+import { ImageReveal } from '@openstudio/ui/components/image-reveal';
+import { LogoCloud } from '@openstudio/ui/components/logo-cloud';
+import { OrbitIcons } from '@openstudio/ui/components/orbit-icons';
+import { SheenButton } from '@openstudio/ui/components/sheen-button';
+import { ZoomImageCard } from '@openstudio/ui/components/zoom-image-card';
 import type { ReactNode } from 'react';
 
 const heading = 'text-[22px] font-semibold text-zinc-100';
@@ -103,4 +109,44 @@ export const PREVIEWS: Record<string, () => ReactNode> = {
     <ShimmerSkeleton className="w-full [&>div]:bg-zinc-800 [&>div>div]:via-white/20" />
   ),
   'pulse-dot': () => <PulseDot className="scale-[2.5]" />,
+  'bento-grid': () => (
+    <BentoGrid className="!auto-rows-[3rem] !grid-cols-3 !gap-2">
+      <div className="h-full rounded-md bg-zinc-700" />
+      <div className="h-full rounded-md bg-zinc-800" />
+      <div className="h-full rounded-md bg-zinc-800" />
+    </BentoGrid>
+  ),
+  'logo-cloud': () => (
+    <LogoCloud className="!gap-x-6">
+      {['Northwind', 'Lumen', 'Arcadia', 'Kestrel'].map((name) => (
+        <span key={name} className="text-[18px] font-semibold text-zinc-100">
+          {name}
+        </span>
+      ))}
+    </LogoCloud>
+  ),
+  'zoom-image-card': () => (
+    <ZoomImageCard className="w-1/2 rounded-lg bg-zinc-800">
+      <div className="text-[14px] text-zinc-100">Card title</div>
+    </ZoomImageCard>
+  ),
+  'sheen-button': () => (
+    <SheenButton
+      pause={0.6}
+      className="rounded-full bg-zinc-100 px-6 py-3 text-[18px] font-medium text-zinc-900"
+    />
+  ),
+  'image-reveal': () => <ImageReveal className="h-36 w-full rounded-lg" />,
+  'orbit-icons': () => (
+    <OrbitIcons radius={56} duration={8} className="size-36">
+      {['UI', 'JS', 'AI', 'DB'].map((label) => (
+        <span
+          key={label}
+          className="flex size-8 items-center justify-center rounded-full bg-zinc-100 text-[11px] font-semibold text-zinc-900"
+        >
+          {label}
+        </span>
+      ))}
+    </OrbitIcons>
+  ),
 };
