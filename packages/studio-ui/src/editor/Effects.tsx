@@ -256,6 +256,24 @@ function PropRow({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+/**
+ * A value the component sets per use (task L.7): its code uses one of its props here, so each
+ * instance passes its own in the Props panel, and this file holds only the default. Shown
+ * instead of a field, so an edit here can never replace the prop with a number.
+ */
+function PerUse({ label, prop, value }: { label: string; prop: string; value: string }) {
+  return (
+    <span
+      role="note"
+      aria-label={`${label}: set per use by the ${prop} prop`}
+      title={`Set per use by the "${prop}" prop. Each instance passes its own in Props; ${value} is the default, in the component's signature.`}
+      className="truncate rounded-control bg-accent/10 px-1.5 text-accent"
+    >
+      {prop} · {value}
+    </span>
+  );
+}
+
 /** A number typed in place, right-aligned, inside a PropRow. */
 function InlineNumber({
   label,
@@ -360,16 +378,15 @@ function EffectEditor({
   const perUse = useStudio((s) =>
     s.selection ? locate(s.files, s.selection.id)?.node.perUse : undefined,
   );
-  const setPerUse = Object.entries(perUse ?? {})
-    .filter(([path]) => path.startsWith(`${effect.trigger}.`))
-    .map(([path, name]) => `${name} (${path.slice(effect.trigger.length + 1)})`);
+  /** The prop that sets this value per use, by its path in the effect (`transition.delay`). */
+  const boundAt = (path: string) => perUse?.[`${effect.trigger}.${path}`];
+  const anyPerUse = Object.keys(perUse ?? {}).some((p) => p.startsWith(`${effect.trigger}.`));
 
   return (
     <div className="flex flex-col gap-1.5">
-      {setPerUse.length > 0 && (
+      {anyPerUse && (
         <p className="text-fg-3">
-          Set per use: {setPerUse.join(', ')}. Each instance can pass its own; edits here keep these
-          as props.
+          Values tagged with a prop name are set per use: each instance passes its own in Props.
         </p>
       )}
       {presets.length > 0 && (
@@ -474,35 +491,59 @@ function EffectEditor({
               />
             </PropRow>
             <PropRow label="Duration">
-              <InlineNumber
-                label="Duration in seconds"
-                value={transition.duration}
-                min={0.05}
-                max={10}
-                suffix="s"
-                onChange={(duration) => set({ ...transition, duration })}
-              />
+              {boundAt('transition.duration') ? (
+                <PerUse
+                  label="Duration"
+                  prop={boundAt('transition.duration')!}
+                  value={`${transition.duration}s`}
+                />
+              ) : (
+                <InlineNumber
+                  label="Duration in seconds"
+                  value={transition.duration}
+                  min={0.05}
+                  max={10}
+                  suffix="s"
+                  onChange={(duration) => set({ ...transition, duration })}
+                />
+              )}
             </PropRow>
             <PropRow label="Delay">
-              <InlineNumber
-                label="Delay in seconds"
-                value={transition.delay ?? 0}
-                min={0}
-                max={10}
-                suffix="s"
-                onChange={(delay) => set({ ...transition, delay })}
-              />
+              {boundAt('transition.delay') ? (
+                <PerUse
+                  label="Delay"
+                  prop={boundAt('transition.delay')!}
+                  value={`${transition.delay ?? 0}s`}
+                />
+              ) : (
+                <InlineNumber
+                  label="Delay in seconds"
+                  value={transition.delay ?? 0}
+                  min={0}
+                  max={10}
+                  suffix="s"
+                  onChange={(delay) => set({ ...transition, delay })}
+                />
+              )}
             </PropRow>
             {transition.type === 'spring' ? (
               <>
                 <PropRow label="Bounce">
-                  <InlineNumber
-                    label="Bounce"
-                    value={transition.bounce}
-                    min={0}
-                    max={1}
-                    onChange={(bounce) => set({ ...transition, bounce })}
-                  />
+                  {boundAt('transition.bounce') ? (
+                    <PerUse
+                      label="Bounce"
+                      prop={boundAt('transition.bounce')!}
+                      value={String(transition.bounce)}
+                    />
+                  ) : (
+                    <InlineNumber
+                      label="Bounce"
+                      value={transition.bounce}
+                      min={0}
+                      max={1}
+                      onChange={(bounce) => set({ ...transition, bounce })}
+                    />
+                  )}
                 </PropRow>
                 <SpringGraph duration={transition.duration} bounce={transition.bounce} />
               </>
@@ -516,13 +557,16 @@ function EffectEditor({
         )}
       </div>
 
-      {isEntrance && <StaggerEditor index={index} stagger={shown.stagger} />}
+      {isEntrance && (
+        <StaggerEditor index={index} stagger={shown.stagger} eachProp={boundAt('stagger.each')} />
+      )}
 
       {hasStart && (
         <StateEditor
           title={shown.stagger ? 'Each child from' : 'From'}
           state={shown.from ?? {}}
           emptyText="Current style"
+          boundAt={(key) => boundAt(`from.${key}`)}
           noShadow={effect.trigger === 'scroll'}
           onChange={(from) => setStates(index, from, shown.to)}
         />
@@ -531,6 +575,7 @@ function EffectEditor({
         title={shown.stagger ? 'Each child to' : hasStart ? 'To' : 'While active'}
         state={shown.to}
         emptyText="Nothing changes"
+        boundAt={(key) => boundAt(`to.${key}`)}
         keepOne
         noShadow={effect.trigger === 'scroll'}
         onChange={(to) => setStates(index, shown.from, to)}
@@ -626,7 +671,16 @@ type Stagger = NonNullable<Animation['stagger']>;
  * Stagger: the effect's states and timing play on each child in turn instead of on this
  * element. Writes `variants` on the element and its children (task 2.21).
  */
-function StaggerEditor({ index, stagger }: { index: number; stagger: Stagger | undefined }) {
+function StaggerEditor({
+  index,
+  stagger,
+  eachProp,
+}: {
+  index: number;
+  stagger: Stagger | undefined;
+  /** The prop that sets the interval per use (task L.7). */
+  eachProp?: string | undefined;
+}) {
   const setStagger = useStudio((s) => s.setStagger);
   return (
     <div className="flex flex-col gap-2">
@@ -644,15 +698,19 @@ function StaggerEditor({ index, stagger }: { index: number; stagger: Stagger | u
       {stagger && (
         <>
           <Row label="Each">
-            <NumberField
-              label="Stagger each child by, in seconds"
-              value={stagger.each}
-              min={0.01}
-              max={2}
-              step={0.01}
-              suffix="s"
-              onChange={(each) => setStagger(index, { ...stagger, each })}
-            />
+            {eachProp ? (
+              <PerUse label="Each" prop={eachProp} value={`${stagger.each}s`} />
+            ) : (
+              <NumberField
+                label="Stagger each child by, in seconds"
+                value={stagger.each}
+                min={0.01}
+                max={2}
+                step={0.01}
+                suffix="s"
+                onChange={(each) => setStagger(index, { ...stagger, each })}
+              />
+            )}
           </Row>
           <Row label="From">
             <Segmented
@@ -800,6 +858,7 @@ function StateEditor({
   emptyText,
   keepOne,
   noShadow,
+  boundAt,
   onChange,
 }: {
   title: string;
@@ -812,6 +871,8 @@ function StateEditor({
    * a fill position.
    */
   noShadow?: boolean;
+  /** The prop that sets a property's value per use (task L.7). */
+  boundAt?: (key: StateKey) => string | undefined;
   onChange(state: Keyframe): void;
 }) {
   const keys = ORDER.filter((k) => state[k] !== undefined);
@@ -854,7 +915,13 @@ function StateEditor({
         const spec = PROPS[key];
         return (
           <Row key={key} label={spec.label}>
-            {spec.kind === 'number' ? (
+            {boundAt?.(key) ? (
+              <PerUse
+                label={`${title} ${spec.label}`}
+                prop={boundAt(key)!}
+                value={`${String(state[key])}${spec.suffix ?? ''}`}
+              />
+            ) : spec.kind === 'number' ? (
               <NumberField
                 label={`${title} ${spec.label}`}
                 value={Number(state[key])}

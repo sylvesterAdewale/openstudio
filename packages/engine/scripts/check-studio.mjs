@@ -304,6 +304,31 @@ try {
     'reset removes the prop, so the default applies',
     await pageBecomes((c) => /<TextReveal by="letters" \/>/.test(c)),
   );
+  // L.7: in the component's own file, values set per use show their prop, not a field.
+  await desktop.locator('p > span.inline-block').first().click();
+  await page.locator('[data-layer="motion.p"]').click();
+  await tab('Animate');
+  const notes = async () =>
+    page
+      .getByRole('note')
+      .evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')).sort());
+  let marked = [];
+  for (let i = 0; i < 50 && marked.length < 3; i++) {
+    marked = await notes();
+    if (marked.length < 3) await page.waitForTimeout(100);
+  }
+  check(
+    "the Animate tab in the component's file tags each value set per use with its prop",
+    JSON.stringify(marked) ===
+      JSON.stringify([
+        'Duration: set per use by the duration prop',
+        'Each child from Move Y: set per use by the rise prop',
+        'Each: set per use by the each prop',
+      ]),
+    marked.join(' | '),
+  );
+  await shot('per-use');
+  await tab('Design');
   for (let i = 0; i < 3; i++) {
     const before = readFileSync(pageFile, 'utf8');
     await undoFromCanvas();
