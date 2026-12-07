@@ -11,7 +11,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import net from 'node:net';
 import path from 'node:path';
-import { printNewNode } from '@openstudio/next';
+import { fileURLToPath } from 'node:url';
+import { allNodes, parseSource, printNewNode, readAnimations } from '@openstudio/next';
 import { LIBRARY } from '@openstudio/ui';
 import { componentSource } from '@openstudio/ui/source';
 import { chromium } from 'playwright-core';
@@ -46,6 +47,24 @@ writeFileSync(
   `${imports}\n\nexport default function Library() {\n  return (\n    <main>\n${sections}\n    </main>\n  );\n}\n`,
 );
 console.log(`${LIBRARY.length} components on app/library/page.tsx`);
+
+/** Entrances timed against their code: tweens only. */
+const TIMED = new Set([
+  'blur-text',
+  'typewriter-text',
+  'fade-in',
+  'stagger-grid',
+  'animated-list',
+  'bento-grid',
+  'logo-cloud',
+  'image-reveal',
+]);
+const references = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  'screens',
+  process.platform,
+);
+const updateScreens = process.env.UPDATE_SCREENS === '1';
 
 // ---- build ----
 const nextBin = createRequire(path.join(root, 'package.json')).resolve('next/dist/bin/next');
@@ -110,6 +129,7 @@ async function inProduction() {
     page.on('pageerror', (e) => thrown.push(String(e)));
     await page.goto(`http://127.0.0.1:${port}/library`, { waitUntil: 'networkidle' });
 
+    const difference = (a, b) => differenceIn(page, a, b);
     /** Puts a section in the middle of the screen and lets its effects play. */
     const centre = async (id, wait = 2000) => {
       await page.evaluate((id) => {
@@ -195,6 +215,55 @@ async function inProduction() {
       waiting.length === 0,
       waiting.join(', '),
     );
+
+    // ---- timing: each entrance takes as long as its own code says ----
+    // The expected length comes from the component's source, read with the same reader as
+    // the studio: delay + (items - 1) x stagger + duration. Springs are not timed (their
+    // duration is a feel, not an end time). Measured in the page, every frame, from the
+    // first item starting to move to the last one arriving.
+    for (const entry of LIBRARY.filter((e) => TIMED.has(e.id))) {
+      const timing = expectedTiming(entry);
+      if (!timing) {
+        check(`${entry.name}: its timing can be read from its code`, false);
+        continue;
+      }
+      const measured = await page.evaluate(
+        async ({ id, rest }) => {
+          const section = document.querySelector(`[data-library="${id}"]`);
+          // Decorative parts (Typewriter's cursor) are not items.
+          const items = () =>
+            Array.from(section.querySelectorAll('[style*="opacity"]')).filter(
+              (el) => el.getAttribute('aria-hidden') !== 'true',
+            );
+          const box = section.getBoundingClientRect();
+          window.scrollTo(0, window.scrollY + box.top + box.height / 2 - window.innerHeight / 2);
+          let started;
+          const began = performance.now();
+          return new Promise((resolve) => {
+            const tick = (now) => {
+              const all = items().map((el) => Number(getComputedStyle(el).opacity));
+              if (started === undefined && all.some((o) => o > 0.01)) started = now;
+              if (started !== undefined && all.length > 0 && all.every((o) => o >= rest - 0.01)) {
+                return resolve({ ms: now - started, items: all.length });
+              }
+              if (now - began > 8000) return resolve({ ms: Infinity, items: all.length });
+              requestAnimationFrame(tick);
+            };
+            requestAnimationFrame(tick);
+          });
+        },
+        { id: entry.id, rest: timing.rest },
+      );
+      const expected = ((measured.items - 1) * timing.each + timing.duration) * 1000;
+      // An ease-out passes 99% a little before its end; frames add up to one frame each way.
+      const low = expected * 0.7 - 50;
+      const high = expected * 1.1 + 120;
+      check(
+        `${entry.name}: plays for as long as its code says`,
+        measured.ms >= low && measured.ms <= high,
+        `${Math.round(measured.ms)} ms measured, ${Math.round(expected)} ms expected for ${measured.items} items`,
+      );
+    }
 
     // Every component takes up space: a box that collapses to nothing shows nothing.
     const sizes = await page.evaluate(() =>
@@ -360,6 +429,34 @@ async function inProduction() {
         );
       }
     }
+    // ---- reference pictures: each component, once played, looks as it did ----
+    // Loops are left out (their look depends on the moment; their movement is checked
+    // above). A missing reference is written; UPDATE_SCREENS=1 rewrites them all.
+    let written = 0;
+    for (const entry of LIBRARY.filter((e) => !LOOPS.has(e.id) && e.id !== 'shiny-text')) {
+      await centre(entry.id, 2500);
+      await page.mouse.move(0, 0);
+      const section = page.locator(`[data-library="${entry.id}"]`);
+      const shot = await section.screenshot({
+        // Typewriter's cursor blinks: cover it.
+        mask: [section.locator('[aria-hidden="true"]')],
+      });
+      const file = path.join(references, `library-${entry.id}.png`);
+      if (updateScreens || !existsSync(file)) {
+        mkdirSync(references, { recursive: true });
+        writeFileSync(file, shot);
+        written++;
+        continue;
+      }
+      const off = await difference(shot, readFileSync(file));
+      check(
+        `${entry.name}: once played it looks as it did`,
+        off <= 0.001,
+        `${(off * 100).toFixed(2)}% of pixels differ from ${path.basename(file)}`,
+      );
+    }
+    if (written > 0) console.log(`  wrote ${written} reference image(s) to ${references}`);
+
     check('no errors in the page', thrown.length === 0, thrown.join(' | ').slice(0, 400));
 
     // With a folder given, a picture of each component as it looks once it has played.
@@ -377,4 +474,56 @@ async function inProduction() {
     await browser?.close();
     server.kill();
   }
+}
+
+/**
+ * A component's entrance timing, read from its source with the studio's own reader: the
+ * stagger interval (0 without one), the duration of each item, and the opacity it rests at.
+ */
+function expectedTiming(entry) {
+  const tree = parseSource(`components/ui/${entry.id}.tsx`, componentSource(entry.id));
+  for (const node of allNodes(tree)) {
+    const read = readAnimations(tree, node);
+    const entrance = read.effects.find((e) => e.trigger === 'appear' || e.trigger === 'inView');
+    if (!entrance || read.inStagger || entrance.transition?.type !== 'tween') continue;
+    return {
+      each: entrance.stagger?.each ?? 0,
+      duration: entrance.transition.duration + (entrance.transition.delay ?? 0),
+      rest: entrance.to.opacity ?? 1,
+    };
+  }
+  return undefined;
+}
+
+/** Share of pixels that differ by more than a little (as in check-screens). */
+async function differenceIn(page, a, b) {
+  return page.evaluate(
+    async ([a, b]) => {
+      const load = (b64) =>
+        new Promise((resolve, reject) => {
+          const img = new Image();
+          img.onload = () => resolve(img);
+          img.onerror = reject;
+          img.src = `data:image/png;base64,${b64}`;
+        });
+      const [x, y] = await Promise.all([load(a), load(b)]);
+      if (x.width !== y.width || x.height !== y.height) return 1;
+      const pixels = (img) => {
+        const c = new OffscreenCanvas(img.width, img.height);
+        const g = c.getContext('2d');
+        g.drawImage(img, 0, 0);
+        return g.getImageData(0, 0, img.width, img.height).data;
+      };
+      const p = pixels(x);
+      const q = pixels(y);
+      let off = 0;
+      for (let i = 0; i < p.length; i += 4) {
+        const d =
+          Math.abs(p[i] - q[i]) + Math.abs(p[i + 1] - q[i + 1]) + Math.abs(p[i + 2] - q[i + 2]);
+        if (d > 24) off++;
+      }
+      return off / (p.length / 4);
+    },
+    [a.toString('base64'), b.toString('base64')],
+  );
 }
