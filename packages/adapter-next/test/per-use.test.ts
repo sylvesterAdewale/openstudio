@@ -79,6 +79,27 @@ describe('values set per use', () => {
     expect(next).toContain('delay: wait');
   });
 
+  it('reads a negated number prop, and keeps the minus sign when another value is edited', () => {
+    const code = component(
+      '{ lift = 6 }',
+      `<motion.div whileHover={{ y: -lift, transition: { type: 'spring', duration: 0.3, bounce: 0 } }}>Hi</motion.div>`,
+    );
+    const read = readAt(code, [0, 0]);
+    expect(read.effects[0]).toMatchObject({ trigger: 'hover', to: { y: -6 } });
+    expect(read.perUse).toEqual({ 'hover.to.y': '-lift' });
+    const next = set(code, [0, 0], {
+      ...read.effects[0]!,
+      transition: { type: 'spring', duration: 0.5, bounce: 0 },
+    } as Animation);
+    expect(next).toContain('whileHover={{ y: -lift, transition: { type: "spring", duration: 0.5');
+    // Only a number prop can be negated.
+    const text = component(
+      "{ word = 'a' }",
+      `<motion.div whileHover={{ y: -word }}>Hi</motion.div>`,
+    );
+    expect(readAt(text, [0, 0]).custom).toBe(true);
+  });
+
   it('binds keyframe values and gesture values too', () => {
     const code = component(
       '{ rise = 24, lift = -4 }',

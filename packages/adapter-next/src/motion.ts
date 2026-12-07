@@ -512,12 +512,12 @@ type OwnedProps = Partial<Record<(typeof OWNED)[number], unknown>> & {
 function unwrap(value: unknown, path: string, bound: Record<string, string>): unknown {
   if (value instanceof PropRef) {
     if (!['number', 'string', 'boolean'].includes(typeof value.value)) throw new NotLiteral();
-    bound[path] = value.name;
+    bound[path] = value.code;
     return value.value;
   }
   if (value instanceof StaggerCall) {
     if (!(value.each instanceof PropRef)) return value;
-    bound[`${path}.each`] = value.each.name;
+    bound[`${path}.each`] = value.each.code;
     return new StaggerCall(value.each.value as number, value.from);
   }
   if (Array.isArray(value)) return value.map((v, i) => unwrap(v, `${path}.${i}`, bound));

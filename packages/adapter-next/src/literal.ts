@@ -11,7 +11,14 @@ export class PropRef {
   constructor(
     readonly name: string,
     readonly value: unknown,
+    /** `-lift`: the prop's value with its sign turned, for a value that goes the other way. */
+    readonly negated = false,
   ) {}
+
+  /** How the code writes it: `lift` or `-lift`. */
+  get code(): string {
+    return this.negated ? `-${this.name}` : this.name;
+  }
 }
 
 export type LiteralOptions = {
@@ -44,6 +51,13 @@ export function literal(node: AnyNode, options: LiteralOptions = {}): unknown {
       }
       throw new NotLiteral();
     case 'UnaryExpression': {
+      // `-lift`: a number prop with its sign turned.
+      const arg = node.argument;
+      if (node.operator === '-' && arg.type === 'Identifier' && options.props?.has(arg.name)) {
+        const value = options.props.get(arg.name);
+        if (typeof value !== 'number') throw new NotLiteral();
+        return new PropRef(arg.name, -value, true);
+      }
       const value = literal(node.argument);
       if (node.operator === '-' && typeof value === 'number') return -value;
       throw new NotLiteral();
