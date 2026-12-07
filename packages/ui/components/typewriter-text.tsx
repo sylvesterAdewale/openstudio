@@ -1,0 +1,63 @@
+'use client';
+
+import { motion, stagger } from 'motion/react';
+
+/** Letters appear one at a time, as if typed, behind a blinking cursor. */
+export function TypewriterText({
+  text = 'Hello, world.',
+  each = 0.06,
+  cursor = true,
+  className,
+}: {
+  /** The text to type. */
+  text?: string;
+  /**
+   * Seconds between one letter and the next.
+   * @min 0.01 @max 0.5 @step 0.01
+   */
+  each?: number;
+  /** Show a blinking cursor after the text. */
+  cursor?: boolean;
+  className?: string;
+}) {
+  return (
+    <span className={className}>
+      <motion.span
+        initial="hidden"
+        whileInView="visible"
+        viewport={{ once: true, amount: 0.5 }}
+        variants={{ visible: { transition: { delayChildren: stagger(each) } } }}
+      >
+        {Array.from(text).map((letter, i) => (
+          <motion.span
+            key={i}
+            className="whitespace-pre"
+            variants={{
+              hidden: { opacity: 0 },
+              visible: { opacity: 1, transition: { type: 'tween', duration: 0, ease: 'linear' } },
+            }}
+          >
+            {letter}
+          </motion.span>
+        ))}
+      </motion.span>
+      {cursor && (
+        <motion.span
+          aria-hidden="true"
+          className="ml-0.5 inline-block w-[0.08em] self-stretch bg-current align-[-0.1em]"
+          initial={{ opacity: 1 }}
+          animate={{ opacity: 0 }}
+          transition={{
+            type: 'tween',
+            duration: 0.5,
+            ease: 'easeInOut',
+            repeat: Infinity,
+            repeatType: 'mirror',
+          }}
+        >
+          &nbsp;
+        </motion.span>
+      )}
+    </span>
+  );
+}

@@ -1,3 +1,4 @@
+import { LIBRARY_CATEGORIES } from '@openstudio/core';
 import { LIBRARY } from '@openstudio/ui';
 import { useState } from 'react';
 import { useStudio } from '../store.js';
@@ -15,28 +16,52 @@ import { PREVIEWS } from './previews.js';
 export function LibraryList({ onPick }: { onPick: () => void }) {
   const selection = useStudio((s) => s.selection);
   const run = useStudio((s) => s.run);
+  // Grouped by category, in the library's order; the list scrolls inside the menu.
+  const groups = LIBRARY_CATEGORIES.map((category) => ({
+    category,
+    entries: LIBRARY.filter((e) => e.category === category),
+  })).filter((g) => g.entries.length > 0);
   return (
-    <div className="grid grid-cols-2 gap-1.5">
-      {LIBRARY.map((entry) => (
-        <button
-          key={entry.id}
-          type="button"
-          disabled={!selection}
-          aria-label={`Add ${entry.name}`}
-          title={entry.description}
-          onClick={() => {
-            onPick();
-            void run({ kind: 'addFromLibrary', id: entry.id });
-          }}
-          className="group flex flex-col gap-1 rounded-control p-1 text-left text-fg-2 enabled:hover:bg-control enabled:hover:text-fg disabled:opacity-40"
-        >
-          <Thumbnail id={entry.id} />
-          <span className="truncate px-0.5">{entry.name}</span>
-        </button>
+    <div className="-mr-1 flex max-h-[min(70vh,640px)] flex-col gap-2 overflow-y-auto pr-1">
+      {groups.map(({ category, entries }) => (
+        <section key={category} aria-label={CATEGORY_LABEL[category]}>
+          <h3 className="px-1 pb-1 text-[11px] tracking-[0.08em] text-fg-3 uppercase">
+            {CATEGORY_LABEL[category]}
+          </h3>
+          <div className="grid grid-cols-2 gap-1.5">
+            {entries.map((entry) => (
+              <button
+                key={entry.id}
+                type="button"
+                disabled={!selection}
+                aria-label={`Add ${entry.name}`}
+                title={entry.description}
+                onClick={() => {
+                  onPick();
+                  void run({ kind: 'addFromLibrary', id: entry.id });
+                }}
+                className="group flex flex-col gap-1 rounded-control p-1 text-left text-fg-2 enabled:hover:bg-control enabled:hover:text-fg disabled:opacity-40"
+              >
+                <Thumbnail id={entry.id} />
+                <span className="truncate px-0.5">{entry.name}</span>
+              </button>
+            ))}
+          </div>
+        </section>
       ))}
     </div>
   );
 }
+
+const CATEGORY_LABEL: Record<(typeof LIBRARY_CATEGORIES)[number], string> = {
+  text: 'Text',
+  section: 'Sections',
+  card: 'Cards',
+  button: 'Buttons',
+  media: 'Media',
+  background: 'Backgrounds',
+  loader: 'Loaders',
+};
 
 /** A live, scaled-down render of the component. It replays each time the pointer enters. */
 function Thumbnail({ id }: { id: string }) {

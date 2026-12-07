@@ -23,7 +23,8 @@
     "dogfood": "turbo run build && node scripts/run-check.mjs packages/engine/scripts/dogfood.mjs",
     "test:soak": "turbo run build && node scripts/run-check.mjs packages/engine/scripts/check-soak.mjs",
     "test:timing": "turbo run build && node scripts/run-check.mjs packages/engine/scripts/check-timing.mjs",
-    "test:screens": "turbo run build && node scripts/run-check.mjs packages/engine/scripts/check-screens.mjs"
+    "test:screens": "turbo run build && node scripts/run-check.mjs packages/engine/scripts/check-screens.mjs",
+    "test:library": "turbo run build && node scripts/run-check.mjs packages/engine/scripts/check-library.mjs"
   },
   "devDependencies": {
     "@changesets/cli": "^3.0.3",
