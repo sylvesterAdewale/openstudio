@@ -81,6 +81,8 @@ export function applyOp(
     }
     case 'setProp':
       return withTarget(tree, op.target, (node) => setProp(tree, node, op.name, op.value));
+    case 'removeProp':
+      return withTarget(tree, op.target, (node) => removeProp(tree, node, op.name));
     case 'remove':
       return withTarget(tree, op.target, (node) => remove(tree, node));
     case 'duplicate':
@@ -254,6 +256,24 @@ function setProp(
   }
   if (tree.code.slice(existing.range.start, existing.range.end) === text) return [];
   return [{ ...existing.range, text }];
+}
+
+/**
+ * Removes a prop, with the whitespace in front of it, so the component falls back to its
+ * default (task L.6). Removing a prop that is not there changes nothing.
+ */
+function removeProp(tree: NextSourceTree, node: NextNode, name: string): Splice[] | Rejection {
+  if (!node.editability.props) return reject('locked', 'Fragments have no props');
+  const index = node.attributes.findIndex((a) => a.name === name);
+  const attr = node.attributes[index];
+  if (!attr) return [];
+  if (attr.beforeSpread) {
+    return reject('locked', `A spread after "${name}" may override it, so it is not edited here`);
+  }
+  const previous = node.attributes[index - 1];
+  return [
+    { start: previous ? previous.range.end : node.attrInsertPos, end: attr.range.end, text: '' },
+  ];
 }
 
 /** Adds an attribute after the last one, on its own line if that is how the tag is laid out. */

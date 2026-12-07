@@ -1,4 +1,4 @@
-import type { ClientMessage, Preset, Route, ServerMessage } from '@openstudio/core';
+import type { ClientMessage, InstanceProps, Preset, Route, ServerMessage } from '@openstudio/core';
 import type { GitStatus, OutlineFile, SourceExcerpt } from '@openstudio/engine';
 import type { InstanceIndex } from '@openstudio/next';
 
@@ -25,6 +25,8 @@ export const api = {
   presets: () => get<{ presets: Preset[]; problems: string[] }>('presets'),
   project: () => get<{ name: string }>('project'),
   git: () => get<GitStatus>('git'),
+  /** The Props panel's data for a component instance (task L.6). */
+  props: (id: string) => get<InstanceProps>('props', { id }),
   reducedMotion: () => get<{ layout: string | null; on: boolean }>('reduced-motion'),
 };
 

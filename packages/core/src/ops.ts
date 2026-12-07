@@ -46,6 +46,8 @@ export const EditOpSchema = z.discriminatedUnion('kind', [
     name: z.string().min(1),
     value: LiteralSchema,
   }),
+  /** Removes a prop, so a component falls back to its default (task L.6). */
+  z.object({ kind: z.literal('removeProp'), target: NodeRefSchema, name: z.string().min(1) }),
   z.object({
     kind: z.literal('setAnimation'),
     target: NodeRefSchema,

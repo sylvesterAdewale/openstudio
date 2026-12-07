@@ -1,5 +1,5 @@
 export { applyOp, type ApplyOptions } from './apply.js';
-export { describeProps } from './component-props.js';
+export { attributeValue, describeProps } from './component-props.js';
 export { fileIdFor, hashContent } from './hash.js';
 export {
   motionProps,

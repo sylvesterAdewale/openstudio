@@ -277,6 +277,10 @@ async function api(url: URL, res: ServerResponse, project: Project): Promise<voi
       const file = await project.outlineFile(url.searchParams.get('fileId') ?? '');
       return file ? send(res, 200, file) : send(res, 404, { error: 'No such file' });
     }
+    case 'props': {
+      const props = await project.propsOf(url.searchParams.get('id') ?? '');
+      return props ? send(res, 200, props) : send(res, 404, { error: 'Not a component instance' });
+    }
     case 'instances':
       return send(res, 200, project.instanceIndex());
     case 'presets':

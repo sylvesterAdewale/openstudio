@@ -140,3 +140,67 @@ describe('adding from the library', () => {
     expect(reply.type === 'rejected' && reply.message).toMatch(/different TextReveal/);
   });
 });
+
+describe('props of an instance (L.6)', () => {
+  const instance = async () => {
+    const tree = parseSource('app/page.tsx', await read('app/page.tsx'));
+    const node = findByPath(tree, [0, 0, 0])!;
+    expect(node.name).toBe('TextReveal');
+    const ref = {
+      fileId: tree.fileId,
+      start: node.range.start,
+      jsxPath: node.jsxPath,
+      contentHash: tree.contentHash,
+    };
+    return { id: `${tree.fileId}:${node.range.start}`, ref };
+  };
+
+  it('reads the props from the component file, with what this instance passes', async () => {
+    await add();
+    const { id, ref } = await instance();
+    const before = await project.propsOf(id);
+    expect(before?.file).toBe('components/ui/text-reveal.tsx');
+    expect(before?.props.map((p) => [p.spec.name, p.set])).toEqual([
+      ['text', false],
+      ['by', false],
+      ['each', false],
+      ['rise', false],
+      ['duration', false],
+    ]);
+
+    await project.applyOp('2', { kind: 'setProp', target: ref, name: 'each', value: 0.2 });
+    const after = await project.propsOf((await instance()).id);
+    expect(after?.props.find((p) => p.spec.name === 'each')).toMatchObject({
+      set: true,
+      value: 0.2,
+      computed: false,
+    });
+    expect(await read('app/page.tsx')).toContain('<TextReveal each={0.2} />');
+
+    const again = await instance();
+    await project.applyOp('3', { kind: 'removeProp', target: again.ref, name: 'each' });
+    expect(await read('app/page.tsx')).toContain('<TextReveal />');
+  });
+
+  it('shows a prop written as code as computed', async () => {
+    await add();
+    const page = (await read('app/page.tsx')).replace(
+      '<TextReveal />',
+      '<TextReveal text={title} />',
+    );
+    await writeFile(path.join(root, 'app/page.tsx'), page);
+    project = new Project(root);
+    await project.scan();
+    const props = await project.propsOf((await instance()).id);
+    expect(props?.props.find((p) => p.spec.name === 'text')).toMatchObject({
+      set: true,
+      computed: true,
+    });
+  });
+
+  it('is nothing for an element that is not a component', async () => {
+    const tree = parseSource('app/page.tsx', await read('app/page.tsx'));
+    const main = findByPath(tree, [0, 0])!;
+    expect(await project.propsOf(`${tree.fileId}:${main.range.start}`)).toBeUndefined();
+  });
+});

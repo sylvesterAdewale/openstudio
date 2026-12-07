@@ -1,7 +1,9 @@
+import { parseExpression } from '@babel/parser';
 import type * as t from '@babel/types';
 import { PropSpecSchema, type PropSpec } from '@openstudio/core';
 import { parseTsx, type AnyNode } from './ast.js';
 import { literal } from './literal.js';
+import type { NextNode, NextSourceTree } from './parse.js';
 
 /**
  * Reads a component's editable props from its signature (decided 2026-12-06): the default
@@ -180,4 +182,32 @@ function specOf(
     return { kind: 'choice', ...base, options, ...has(fallback) };
   }
   return undefined;
+}
+
+/**
+ * What an instance passes for one prop: nothing (the default applies), a literal the studio
+ * can show and rewrite, or code it cannot (`computed`), which includes a prop a later spread
+ * may override.
+ */
+export function attributeValue(
+  tree: NextSourceTree,
+  node: NextNode,
+  name: string,
+):
+  { set: false } | { set: true; value: string | number | boolean } | { set: true; computed: true } {
+  const attr = node.attributes.find((a) => a.name === name);
+  if (!attr) return { set: false };
+  if (attr.beforeSpread) return { set: true, computed: true };
+  if (!attr.value) return { set: true, value: true };
+  const text = tree.code.slice(attr.value.range.start + 1, attr.value.range.end - 1);
+  if (attr.value.kind === 'string') return { set: true, value: text };
+  try {
+    const value = literal(parseExpression(text, { plugins: ['typescript', 'jsx'] }));
+    if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+      return { set: true, value };
+    }
+  } catch {
+    // Not a literal.
+  }
+  return { set: true, computed: true };
 }

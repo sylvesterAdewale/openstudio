@@ -28,6 +28,9 @@ export type Status = 'offline' | 'connecting' | 'connected' | 'disconnected';
 /** Ops as the UI writes them: the store fills in the target ref. */
 export type NodeOp =
   | { kind: 'setText'; text: string }
+  /** Props of a component instance (task L.6). */
+  | { kind: 'setProp'; name: string; value: string | number | boolean }
+  | { kind: 'removeProp'; name: string }
   | { kind: 'setClasses'; add: string[]; remove: string[]; breakpoint?: 'md' | 'lg' }
   | { kind: 'remove' }
   | { kind: 'duplicate' }

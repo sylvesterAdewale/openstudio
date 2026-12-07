@@ -258,6 +258,58 @@ try {
         () => false,
       ),
   );
+  // L.6: the Props panel edits this instance's props, read from the component's signature.
+  const added = readFileSync(pageFile, 'utf8');
+  const pageBecomes = async (test) => {
+    for (let i = 0; i < 80; i++) {
+      if (test(readFileSync(pageFile, 'utf8'))) return true;
+      await page.waitForTimeout(100);
+    }
+    return false;
+  };
+  await page.locator('[data-layer="TextReveal"]').click();
+  await tab('Design');
+  const textField = page.getByLabel('Text', { exact: true });
+  await textField.waitFor({ timeout: 10000 });
+  await shot('props');
+  await textField.fill('Hello from the props panel');
+  await textField.blur();
+  check(
+    'the Props panel writes a prop on this instance',
+    await pageBecomes((c) => c.includes('<TextReveal text="Hello from the props panel" />')),
+  );
+  check(
+    'the page shows the new text',
+    await desktop
+      .getByText('panel', { exact: false })
+      .first()
+      .waitFor({ timeout: 20000 })
+      .then(
+        () => true,
+        () => false,
+      ),
+  );
+  await page
+    .getByRole('radiogroup', { name: 'By' })
+    .getByRole('radio', { name: 'letters' })
+    .click();
+  check(
+    'a choice prop is written at once',
+    await pageBecomes((c) =>
+      /<TextReveal\s+text="Hello from the props panel"\s+by="letters"\s*\/>/.test(c),
+    ),
+  );
+  await page.getByRole('button', { name: 'Reset Text' }).click();
+  check(
+    'reset removes the prop, so the default applies',
+    await pageBecomes((c) => /<TextReveal by="letters" \/>/.test(c)),
+  );
+  for (let i = 0; i < 3; i++) {
+    const before = readFileSync(pageFile, 'utf8');
+    await undoFromCanvas();
+    await pageBecomes((c) => c !== before);
+  }
+  check('undo takes the prop edits back one at a time', await fileBecomes(added));
   await undoFromCanvas();
   check('one undo takes the component and its import out', await fileBecomes(original));
   rmSync(path.join(root, 'components/ui'), { recursive: true, force: true });

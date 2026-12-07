@@ -24,6 +24,7 @@ import {
   presetId,
   type Preset,
   type LibraryEntry,
+  type InstanceProps,
 } from '@openstudio/core';
 import { LIBRARY } from '@openstudio/ui';
 import { componentSource } from '@openstudio/ui/source';
@@ -38,7 +39,9 @@ import {
   printPreset,
   readPresets,
   applyOp,
+  attributeValue,
   buildInstanceIndex,
+  describeProps,
   commitSplices,
   fileIdFor,
   findByPath,
@@ -47,6 +50,7 @@ import {
   hashContent,
   parseSource,
   readAnimations,
+  resolveImport,
   resolveWritable,
   SCROLL_COMPONENT,
   SCROLL_FILE,
@@ -949,6 +953,40 @@ export class Project {
       lines: lines.slice(0, 80),
       truncated: lines.length > 80,
     };
+  }
+
+  /**
+   * The editable props of a component instance, for the Props panel (task L.6): read from the
+   * signature of the component it uses, with what this instance passes for each.
+   */
+  async propsOf(nodeId: string): Promise<InstanceProps | undefined> {
+    const [fileId, start] = nodeId.split(':');
+    const file = fileId ? this.fileIds.get(fileId) : undefined;
+    if (!file) return undefined;
+    const tree = await this.fresh(file);
+    const node = findByStart(tree, Number(start));
+    if (!node || node.kind !== 'component' || node.name.includes('.')) return undefined;
+    // Imported from another file of the project, or defined in this one.
+    const imported = tree.importMap.get(node.name);
+    let defining = file;
+    let exportName = node.name;
+    if (imported) {
+      const target = resolveImport(file, imported.source, new Set(this.trees.keys()));
+      if (!target || imported.imported === '*') return undefined;
+      defining = target;
+      exportName = imported.imported;
+    }
+    const code = (await this.fresh(defining)).code;
+    const props = describeProps(code, exportName).map((spec) => {
+      const found = attributeValue(tree, node, spec.name);
+      return {
+        spec,
+        set: found.set,
+        computed: 'computed' in found,
+        ...('value' in found ? { value: found.value } : {}),
+      };
+    });
+    return { component: node.name, file: defining, props };
   }
 
   instanceIndex(): InstanceIndex {

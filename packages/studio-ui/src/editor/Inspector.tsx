@@ -14,6 +14,7 @@ import {
 } from '../store.js';
 import { cx, Section } from '../ui.js';
 import { EffectsSection } from './Effects.js';
+import { PropsSection } from './Props.js';
 import { planAdd } from '@openstudio/tailwind';
 import { StyleSections } from './Style.js';
 
@@ -129,6 +130,8 @@ function NodeInspector({ found, stableKey }: { found: Located; stableKey: string
           <p>{LOCK_COPY[editability.reason]}</p>
         </div>
       )}
+
+      {node.kind === 'component' && <PropsSection id={node.id} version={file.contentHash} />}
 
       {editability.text && <TextSection />}
 

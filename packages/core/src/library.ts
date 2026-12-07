@@ -75,3 +75,23 @@ export const PropSpecSchema = z.discriminatedUnion('kind', [
   }),
 ]);
 export type PropSpec = z.infer<typeof PropSpecSchema>;
+
+/** One prop of a selected component instance, for the Props panel (task L.6). */
+export const InstancePropSchema = z.object({
+  spec: PropSpecSchema,
+  /** Written on this instance. When not, the component's default applies. */
+  set: z.boolean(),
+  /** The value written, when it is a literal. */
+  value: z.union([z.string(), z.number(), z.boolean()]).optional(),
+  /** Written as code the studio cannot read or rewrite (`text={title}`): shown read-only. */
+  computed: z.boolean(),
+});
+export type InstanceProp = z.infer<typeof InstancePropSchema>;
+
+export const InstancePropsSchema = z.object({
+  /** The component's name as used here, and the file that defines it. */
+  component: z.string(),
+  file: z.string(),
+  props: z.array(InstancePropSchema),
+});
+export type InstanceProps = z.infer<typeof InstancePropsSchema>;
