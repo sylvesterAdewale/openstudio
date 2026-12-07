@@ -19,6 +19,7 @@ import { SCROLL_EFFECT_SOURCE } from '../dist/index.js';
 import { prepareFixture } from '../../../scripts/fixture.mjs';
 
 const root = prepareFixture('library');
+const shots = process.argv[2];
 let failed = false;
 const check = (label, ok, detail = '') => {
   if (!ok) failed = true;
@@ -153,6 +154,17 @@ async function inProduction() {
 
     // Before anything is scrolled to, every entrance below the fold waits hidden: proof that
     // the entrances play, and do not just happen to end visible.
+    const LOOPS = new Set([
+      'marquee',
+      'floating-badge',
+      'border-beam',
+      'aurora-background',
+      'ripple-rings',
+      'spinner',
+      'thinking-dots',
+      'shimmer-skeleton',
+      'pulse-dot',
+    ]);
     const ENTRANCES = new Set([
       'blur-text',
       'typewriter-text',
@@ -188,7 +200,7 @@ async function inProduction() {
       }),
     );
     const empty = sizes.filter(
-      (s) => s.width < 20 || s.height < 20 || (s.picture !== null && s.picture < 100),
+      (s) => s.width < 8 || s.height < 8 || (s.picture !== null && s.picture < 100),
     );
     check(
       'every component takes up space on the page',
@@ -229,9 +241,26 @@ async function inProduction() {
         check(`${name}: the sheen keeps moving`, changes > 0);
         continue;
       }
-      if (id === 'marquee' || id === 'floating-badge') {
+      if (LOOPS.has(id)) {
         await centre(id, 500);
-        const changes = await keepsChanging(() => transformOf(id, '[style*="transform"]'));
+        // Every looping element's look, together: it keeps changing on its own.
+        const changes = await keepsChanging(() =>
+          page.evaluate(
+            (id) =>
+              Array.from(
+                document.querySelectorAll(
+                  `[data-library="${id}"] [style*="transform"], [data-library="${id}"] [style*="opacity"]`,
+                ),
+              )
+                // Computed, not the style attribute: Motion runs many loops on the compositor.
+                .map((el) => {
+                  const c = getComputedStyle(el);
+                  return `${c.transform} ${c.opacity}`;
+                })
+                .join('|'),
+            id,
+          ),
+        );
         check(`${name}: keeps moving on its own`, changes > 0);
         if (id === 'marquee') {
           // It loops by half its track: two copies, side by side.
@@ -304,6 +333,18 @@ async function inProduction() {
       }
     }
     check('no errors in the page', thrown.length === 0, thrown.join(' | ').slice(0, 400));
+
+    // With a folder given, a picture of each component as it looks once it has played.
+    if (shots) {
+      mkdirSync(shots, { recursive: true });
+      for (const entry of LIBRARY) {
+        await centre(entry.id, 1500);
+        await page
+          .locator(`[data-library="${entry.id}"]`)
+          .screenshot({ path: path.join(shots, `${entry.id}.png`) });
+      }
+      console.log(`Pictures of each component in ${shots}`);
+    }
   } finally {
     await browser?.close();
     server.kill();

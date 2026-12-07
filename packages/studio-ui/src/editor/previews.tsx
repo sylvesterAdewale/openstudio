@@ -13,6 +13,13 @@ import { ShinyText } from '@openstudio/ui/components/shiny-text';
 import { StaggerGrid } from '@openstudio/ui/components/stagger-grid';
 import { TextReveal } from '@openstudio/ui/components/text-reveal';
 import { TypewriterText } from '@openstudio/ui/components/typewriter-text';
+import { AuroraBackground } from '@openstudio/ui/components/aurora-background';
+import { BorderBeam } from '@openstudio/ui/components/border-beam';
+import { PulseDot } from '@openstudio/ui/components/pulse-dot';
+import { RippleRings } from '@openstudio/ui/components/ripple-rings';
+import { ShimmerSkeleton } from '@openstudio/ui/components/shimmer-skeleton';
+import { Spinner } from '@openstudio/ui/components/spinner';
+import { ThinkingDots } from '@openstudio/ui/components/thinking-dots';
 import type { ReactNode } from 'react';
 
 const heading = 'text-[22px] font-semibold text-zinc-100';
@@ -81,4 +88,19 @@ export const PREVIEWS: Record<string, () => ReactNode> = {
     <FloatingBadge className="inline-flex rounded-full bg-zinc-100 px-4 py-1.5 text-[18px] font-medium text-zinc-900" />
   ),
   'parallax-image': () => <ParallaxImage className="h-36 w-full rounded-lg" />,
+  'border-beam': () => (
+    <BorderBeam className="w-3/4">
+      <div className="text-[18px] font-semibold text-zinc-900">Card title</div>
+    </BorderBeam>
+  ),
+  'aurora-background': () => (
+    <AuroraBackground duration={4} className="h-36 w-full rounded-lg bg-zinc-950" />
+  ),
+  'ripple-rings': () => <RippleRings className="size-36" />,
+  spinner: () => <Spinner className="size-12 border-4 border-zinc-700 border-t-zinc-100" />,
+  'thinking-dots': () => <ThinkingDots className="scale-150 text-zinc-300" />,
+  'shimmer-skeleton': () => (
+    <ShimmerSkeleton className="w-full [&>div]:bg-zinc-800 [&>div>div]:via-white/20" />
+  ),
+  'pulse-dot': () => <PulseDot className="scale-[2.5]" />,
 };
