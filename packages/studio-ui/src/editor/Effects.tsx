@@ -797,6 +797,45 @@ function sameStates(a: Animation, b: Animation): boolean {
 }
 
 type StateKey = keyof Keyframe;
+/**
+ * Move X / Move Y: pixels, or a share of the element's own size (`'-50%'`, decided
+ * 2026-12-07). The switch keeps the number and changes what it means.
+ */
+function MoveValue({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: number | string;
+  onChange(value: number | string): void;
+}) {
+  const percent = typeof value === 'string';
+  const amount = percent ? parseFloat(value) : value;
+  const write = (n: number, asPercent: boolean) => onChange(asPercent ? `${n}%` : n);
+  return (
+    <>
+      <NumberField
+        label={label}
+        value={amount}
+        min={percent ? -1000 : -2000}
+        max={percent ? 1000 : 2000}
+        step={1}
+        onChange={(n) => write(n, percent)}
+      />
+      <button
+        type="button"
+        aria-label={`${label} unit`}
+        title={percent ? "A share of the element's own size" : 'Pixels'}
+        onClick={() => write(amount, !percent)}
+        className="h-7 w-8 shrink-0 rounded-control bg-control text-fg-2 hover:text-fg"
+      >
+        {percent ? '%' : 'px'}
+      </button>
+    </>
+  );
+}
+
 type Spec = {
   label: string;
   kind: 'number' | 'text';
@@ -920,6 +959,12 @@ function StateEditor({
                 label={`${title} ${spec.label}`}
                 prop={boundAt(key)!}
                 value={`${String(state[key])}${spec.suffix ?? ''}`}
+              />
+            ) : (key === 'x' || key === 'y') && !noShadow ? (
+              <MoveValue
+                label={`${title} ${spec.label}`}
+                value={state[key]!}
+                onChange={(value) => put(key, value)}
               />
             ) : spec.kind === 'number' ? (
               <NumberField

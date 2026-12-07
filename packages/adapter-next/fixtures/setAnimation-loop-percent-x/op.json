@@ -1,0 +1,11 @@
+{
+  "kind": "setAnimation",
+  "target": { "jsxPath": [0, 0] },
+  "animation": {
+    "trigger": "loop",
+    "from": { "x": 0 },
+    "to": { "x": "-50%" },
+    "transition": { "type": "tween", "duration": 20, "ease": "linear" },
+    "loop": { "repeatType": "loop" }
+  }
+}

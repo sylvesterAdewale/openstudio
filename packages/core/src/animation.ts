@@ -13,11 +13,15 @@ export type Trigger = z.infer<typeof TriggerSchema>;
  * Keys are listed in the order codegen writes them, so output is deterministic:
  * opacity, x, y, scale, rotate, skewX, filter, colours, radius.
  */
+/** A percentage of the element's own size, for Move X and Move Y: '-50%'. */
+const PERCENT = z.string().regex(/^-?\d+(\.\d+)?%$/);
+
 export const KeyframeSchema = z
   .object({
     opacity: z.number().min(0).max(1),
-    x: z.number(),
-    y: z.number(),
+    /** Pixels, or a share of the element's own size ('-50%'), decided 2026-12-07. */
+    x: z.union([z.number(), PERCENT]),
+    y: z.union([z.number(), PERCENT]),
     scale: z.number(),
     rotate: z.number(),
     skewX: z.number(),
