@@ -1,4 +1,5 @@
-import { describeProps, parseSource, readAnimations, allNodes } from '@openstudio/next';
+import { applySplices, isRejection } from '@openstudio/core';
+import { allNodes, applyOp, describeProps, parseSource, readAnimations } from '@openstudio/next';
 import { describe, expect, it } from 'vitest';
 import { LIBRARY } from '../src/index.js';
 import { componentSource } from '../src/source.js';
@@ -29,6 +30,24 @@ describe.each(LIBRARY.map((e) => [e.id, e] as const))('%s', (id, entry) => {
       const read = readAnimations(tree, node);
       expect(read.custom, `<${node.name}> at ${JSON.stringify(node.jsxPath)}`).toBe(false);
       expect(read.effects.length > 0 || read.inStagger, node.name).toBeTruthy();
+    }
+  });
+
+  it('writes back byte for byte: setting each effect to what was read changes nothing', () => {
+    for (const node of [...allNodes(tree)]) {
+      const read = readAnimations(tree, node);
+      for (const effect of read.effects) {
+        const ref = {
+          fileId: tree.fileId,
+          start: node.range.start,
+          jsxPath: node.jsxPath,
+          contentHash: tree.contentHash,
+        };
+        const splices = applyOp(tree, { kind: 'setAnimation', target: ref, animation: effect });
+        const where = `<${node.name}> ${effect.trigger}`;
+        if (isRejection(splices)) throw new Error(`${where}: ${splices.message}`);
+        expect(applySplices(source, splices).code, where).toBe(source);
+      }
     }
   });
 
