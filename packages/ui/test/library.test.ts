@@ -20,7 +20,10 @@ describe.each(LIBRARY.map((e) => [e.id, e] as const))('%s', (id, entry) => {
   });
 
   it('reads back as editable effects, never custom code', () => {
-    const animated = [...allNodes(tree)].filter((n) => n.name.startsWith('motion.'));
+    // Animated: a motion element, or an element a ScrollEffect wraps.
+    const animated = [...allNodes(tree)].filter(
+      (n) => n.name.startsWith('motion.') || readAnimations(tree, n).effects.length > 0,
+    );
     expect(animated.length).toBeGreaterThan(0);
     for (const node of animated) {
       const read = readAnimations(tree, node);

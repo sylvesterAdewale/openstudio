@@ -30,6 +30,11 @@ export const LibraryEntrySchema = z.object({
    * any children it shows. The engine adds the import.
    */
   node: NewNodeSchema,
+  /**
+   * Shared files the engine writes before the component: `scroll-effect` is
+   * components/openstudio/ScrollEffect.tsx, which the component imports.
+   */
+  requires: z.array(z.enum(['scroll-effect'])).optional(),
 });
 export type LibraryEntry = z.infer<typeof LibraryEntrySchema>;
 

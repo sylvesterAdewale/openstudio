@@ -204,3 +204,25 @@ describe('props of an instance (L.6)', () => {
     expect(await project.propsOf(`${tree.fileId}:${main.range.start}`)).toBeUndefined();
   });
 });
+
+describe('ScrollEffect for library components', () => {
+  it('the copy in the library package, which its components import, is the file the engine writes', async () => {
+    const { SCROLL_EFFECT_SOURCE } = await import('../src/scroll-file.js');
+    const copy = await readFile(
+      path.join(import.meta.dirname, '../../ui/openstudio/ScrollEffect.tsx'),
+      'utf8',
+    );
+    expect(copy).toBe(SCROLL_EFFECT_SOURCE);
+  });
+
+  it('adding a component that needs it writes ScrollEffect first', async () => {
+    const reply = await add('parallax-image');
+    expect(reply.type).toBe('applied');
+    expect(await read('components/openstudio/ScrollEffect.tsx')).toContain(
+      'export function ScrollEffect',
+    );
+    expect(await read('components/ui/parallax-image.tsx')).toContain(
+      "import { ScrollEffect } from '../openstudio/ScrollEffect';",
+    );
+  });
+});

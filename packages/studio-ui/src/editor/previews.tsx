@@ -1,7 +1,14 @@
 import { AnimatedList } from '@openstudio/ui/components/animated-list';
 import { BlurText } from '@openstudio/ui/components/blur-text';
+import { BounceCards } from '@openstudio/ui/components/bounce-cards';
 import { FadeIn } from '@openstudio/ui/components/fade-in';
+import { FloatingBadge } from '@openstudio/ui/components/floating-badge';
+import { HoverCard } from '@openstudio/ui/components/hover-card';
+import { Marquee } from '@openstudio/ui/components/marquee';
+import { ParallaxImage } from '@openstudio/ui/components/parallax-image';
+import { PressButton } from '@openstudio/ui/components/press-button';
 import { ScrollRevealText } from '@openstudio/ui/components/scroll-reveal-text';
+import { ScrollStack } from '@openstudio/ui/components/scroll-stack';
 import { ShinyText } from '@openstudio/ui/components/shiny-text';
 import { StaggerGrid } from '@openstudio/ui/components/stagger-grid';
 import { TextReveal } from '@openstudio/ui/components/text-reveal';
@@ -39,4 +46,39 @@ export const PREVIEWS: Record<string, () => ReactNode> = {
       <div className="h-5 rounded bg-zinc-800" />
     </AnimatedList>
   ),
+  'scroll-stack': () => (
+    <ScrollStack className="w-full !gap-3 !pb-0">
+      <div className="h-10 rounded-lg bg-zinc-800" />
+      <div className="h-10 rounded-lg bg-zinc-700" />
+    </ScrollStack>
+  ),
+  marquee: () => (
+    <Marquee duration={8} className="w-full">
+      {['Northwind', 'Lumen', 'Fieldstone', 'Arcadia'].map((name) => (
+        <span key={name} className={`${heading} text-zinc-500`}>
+          {name}
+        </span>
+      ))}
+    </Marquee>
+  ),
+  'hover-card': () => (
+    <HoverCard className="w-3/4 rounded-xl bg-zinc-800 p-4 text-zinc-100">
+      <div className="text-[18px] font-semibold">Card title</div>
+      <div className="text-[14px] text-zinc-400">Lifts on hover</div>
+    </HoverCard>
+  ),
+  'bounce-cards': () => (
+    <BounceCards spread={70} className="w-full scale-50">
+      <div className="h-full bg-gradient-to-br from-rose-200 to-rose-400" />
+      <div className="h-full bg-gradient-to-br from-sky-200 to-sky-400" />
+      <div className="h-full bg-gradient-to-br from-amber-200 to-amber-400" />
+    </BounceCards>
+  ),
+  'press-button': () => (
+    <PressButton className="rounded-full bg-zinc-100 px-6 py-3 text-[18px] font-medium text-zinc-900" />
+  ),
+  'floating-badge': () => (
+    <FloatingBadge className="inline-flex rounded-full bg-zinc-100 px-4 py-1.5 text-[18px] font-medium text-zinc-900" />
+  ),
+  'parallax-image': () => <ParallaxImage className="h-36 w-full rounded-lg" />,
 };

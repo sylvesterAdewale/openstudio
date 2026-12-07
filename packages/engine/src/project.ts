@@ -561,6 +561,11 @@ export class Project {
     if (!entry) return this.rejected(id, reject('unsupported', `No library component "${op.id}"`));
     const file = this.fileIds.get(op.parent.fileId);
     if (!file) return this.rejected(id, reject('stale-target', 'Unknown file, select again'));
+    // Shared files it imports come first, so the component never points at nothing.
+    if (entry.requires?.includes('scroll-effect')) {
+      const scroll = await this.ensureScrollFile();
+      if (isRejection(scroll)) return this.rejected(id, scroll);
+    }
     const libraryFile = await this.ensureLibraryFile(entry);
     if (isRejection(libraryFile)) return this.rejected(id, libraryFile);
     const page = await this.fresh(file);

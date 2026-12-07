@@ -228,6 +228,12 @@ try {
       ),
   );
   await shot('insert-library');
+  if (shots) {
+    await insertGroup.locator('.overflow-y-auto').evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    await page.waitForTimeout(1200);
+    await shot('insert-library-end');
+    await insertGroup.locator('.overflow-y-auto').evaluate((el) => el.scrollTo(0, 0));
+  }
   await insertGroup.getByRole('button', { name: 'Add Text reveal' }).click();
   const libraryFile = path.join(root, 'components/ui/text-reveal.tsx');
   let inserted = false;

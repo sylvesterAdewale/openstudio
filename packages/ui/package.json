@@ -18,7 +18,8 @@
   },
   "files": [
     "dist",
-    "components"
+    "components",
+    "openstudio"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",

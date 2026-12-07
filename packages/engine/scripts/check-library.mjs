@@ -15,6 +15,7 @@ import { printNewNode } from '@openstudio/next';
 import { LIBRARY } from '@openstudio/ui';
 import { componentSource } from '@openstudio/ui/source';
 import { chromium } from 'playwright-core';
+import { SCROLL_EFFECT_SOURCE } from '../dist/index.js';
 import { prepareFixture } from '../../../scripts/fixture.mjs';
 
 const root = prepareFixture('library');
@@ -26,6 +27,8 @@ const check = (label, ok, detail = '') => {
 
 // ---- the page: every component, with its defaults ----
 mkdirSync(path.join(root, 'components/ui'), { recursive: true });
+mkdirSync(path.join(root, 'components/openstudio'), { recursive: true });
+writeFileSync(path.join(root, 'components/openstudio/ScrollEffect.tsx'), SCROLL_EFFECT_SOURCE);
 for (const entry of LIBRARY) {
   writeFileSync(path.join(root, `components/ui/${entry.id}.tsx`), componentSource(entry.id));
 }
@@ -119,19 +122,48 @@ async function inProduction() {
     const opacities = (id) =>
       page.evaluate(
         (id) =>
-          Array.from(document.querySelectorAll(`[data-library="${id}"] [style]`)).map((el) => ({
-            text: (el.textContent ?? '').trim().slice(0, 20),
-            opacity: Number(getComputedStyle(el).opacity),
-            cursor: el.getAttribute('aria-hidden') === 'true',
-          })),
+          Array.from(document.querySelectorAll(`[data-library="${id}"] [style*="opacity"]`)).map(
+            (el) => ({
+              text: (el.textContent ?? '').trim().slice(0, 20),
+              opacity: Number(getComputedStyle(el).opacity),
+              cursor: el.getAttribute('aria-hidden') === 'true',
+            }),
+          ),
         id,
       );
 
+    /** The computed transform of the first element matching `selector` in a section. */
+    const transformOf = (id, selector) =>
+      page.evaluate(
+        ([id, selector]) => {
+          const el = document.querySelector(`[data-library="${id}"] ${selector}`);
+          return el ? getComputedStyle(el).transform : 'missing';
+        },
+        [id, selector],
+      );
+    /** Whether a value keeps changing on its own, sampled a few times. */
+    const keepsChanging = async (read) => {
+      const seen = new Set();
+      for (let i = 0; i < 5; i++) {
+        seen.add(await read());
+        await page.waitForTimeout(150);
+      }
+      return seen.size > 2 ? [...seen].length : 0;
+    };
+
     // Before anything is scrolled to, every entrance below the fold waits hidden: proof that
     // the entrances play, and do not just happen to end visible.
+    const ENTRANCES = new Set([
+      'blur-text',
+      'typewriter-text',
+      'fade-in',
+      'stagger-grid',
+      'animated-list',
+      'scroll-stack',
+      'bounce-cards',
+    ]);
     const waiting = [];
-    for (const entry of LIBRARY.slice(1)) {
-      if (entry.id === 'shiny-text' || entry.id === 'scroll-reveal-text') continue;
+    for (const entry of LIBRARY.filter((e) => ENTRANCES.has(e.id))) {
       const shown = (await opacities(entry.id)).filter((o) => !o.cursor && o.opacity > 0.05);
       if (shown.length > 0) waiting.push(`${entry.name} (${shown.length} shown)`);
     }
@@ -141,8 +173,31 @@ async function inProduction() {
       waiting.join(', '),
     );
 
+    // Every component takes up space: a box that collapses to nothing shows nothing.
+    const sizes = await page.evaluate(() =>
+      Array.from(document.querySelectorAll('[data-library]')).map((section) => {
+        const box = section.firstElementChild?.getBoundingClientRect();
+        // The deepest visible part, where there is one: the picture inside the parallax frame.
+        const picture = section.querySelector('.h-full')?.getBoundingClientRect();
+        return {
+          id: section.getAttribute('data-library'),
+          width: Math.round(box?.width ?? 0),
+          height: Math.round(box?.height ?? 0),
+          picture: picture ? Math.round(picture.height) : null,
+        };
+      }),
+    );
+    const empty = sizes.filter(
+      (s) => s.width < 20 || s.height < 20 || (s.picture !== null && s.picture < 100),
+    );
+    check(
+      'every component takes up space on the page',
+      empty.length === 0,
+      empty.map((s) => `${s.id} ${s.width}x${s.height} picture ${s.picture}`).join(', '),
+    );
+
     for (const entry of LIBRARY) {
-      const { id } = entry;
+      const { id, name } = entry;
       if (id === 'scroll-reveal-text') {
         await centre(id, 1200);
         const lit = (await opacities(id)).filter((o) => o.opacity > 0.99).length;
@@ -154,7 +209,7 @@ async function inProduction() {
         await page.waitForTimeout(1200);
         const dim = (await opacities(id)).filter((o) => o.opacity < 0.5).length;
         check(
-          `${entry.name}: words in the middle light up, and dim away from it`,
+          `${name}: words in the middle light up, and dim away from it`,
           lit > 0 && dim > 0,
           `${lit} lit in the middle, ${dim} dim at the bottom`,
         );
@@ -162,38 +217,90 @@ async function inProduction() {
       }
       if (id === 'shiny-text') {
         await centre(id, 500);
-        const position = () =>
+        const changes = await keepsChanging(() =>
           page.evaluate(
             (id) =>
               getComputedStyle(
                 document.querySelector(`[data-library="${id}"] [style*="background"]`),
               ).backgroundPosition,
             id,
-          );
-        const a = await position();
-        await page.waitForTimeout(700);
-        const b = await position();
-        check(`${entry.name}: the sheen keeps moving`, a !== b, `${a} -> ${b}`);
+          ),
+        );
+        check(`${name}: the sheen keeps moving`, changes > 0);
         continue;
       }
+      if (id === 'marquee' || id === 'floating-badge') {
+        await centre(id, 500);
+        const changes = await keepsChanging(() => transformOf(id, '[style*="transform"]'));
+        check(`${name}: keeps moving on its own`, changes > 0);
+        if (id === 'marquee') {
+          // It loops by half its track: two copies, side by side.
+          const copies = await page.locator(`[data-library="${id}"] .w-max > div`).count();
+          check(`${name}: the track holds two copies, for a seamless loop`, copies === 2);
+        }
+        continue;
+      }
+      if (id === 'parallax-image') {
+        await centre(id, 500);
+        const middle = await transformOf(id, '[style*="transform"]');
+        await page.evaluate(() => window.scrollBy(0, -300));
+        await page.waitForTimeout(400);
+        const lower = await transformOf(id, '[style*="transform"]');
+        check(`${name}: moves as the page scrolls`, middle !== lower, `${middle} -> ${lower}`);
+        continue;
+      }
+      if (id === 'hover-card' || id === 'press-button') {
+        await centre(id, 500);
+        const target = page
+          .locator(`[data-library="${id}"] ${id === 'hover-card' ? 'div' : 'button'}`)
+          .first();
+        const rest = await target.evaluate((el) => getComputedStyle(el).transform);
+        await target.hover();
+        await page.waitForTimeout(600);
+        const hovered = await target.evaluate((el) => getComputedStyle(el).transform);
+        check(`${name}: responds to the pointer`, rest !== hovered, `${rest} -> ${hovered}`);
+        if (id === 'press-button') {
+          await page.mouse.down();
+          await page.waitForTimeout(400);
+          const pressed = await target.evaluate(
+            (el) => new DOMMatrix(getComputedStyle(el).transform).a,
+          );
+          await page.mouse.up();
+          check(`${name}: pushes in while pressed`, pressed < 1, `scale ${pressed.toFixed(3)}`);
+        }
+        await page.mouse.move(0, 0);
+        continue;
+      }
+      // Entrances: they play as they come into view and end fully shown.
       await centre(id);
       const all = await opacities(id);
       const hidden = all.filter((o) => !o.cursor && o.opacity < 0.99);
       check(
-        `${entry.name}: plays as it comes into view and ends fully shown`,
+        `${name}: plays as it comes into view and ends fully shown`,
         all.length > 0 && hidden.length === 0,
         hidden.length
           ? `still hidden: ${hidden.map((o) => `"${o.text}" ${o.opacity.toFixed(2)}`).join(', ')}`
           : `${all.length} animated elements`,
       );
       if (id === 'typewriter-text') {
-        const blink = async () => (await opacities(id)).find((o) => o.cursor)?.opacity ?? -1;
-        const seen = new Set();
-        for (let i = 0; i < 8; i++) {
-          seen.add((await blink()).toFixed(1));
-          await page.waitForTimeout(90);
-        }
-        check(`${entry.name}: the cursor blinks`, seen.size > 2, [...seen].join(' '));
+        const changes = await keepsChanging(
+          async () => (await opacities(id)).find((o) => o.cursor)?.opacity.toFixed(1) ?? '-',
+        );
+        check(`${name}: the cursor blinks`, changes > 0);
+      }
+      if (id === 'bounce-cards') {
+        const fanned = await page.evaluate(
+          (id) =>
+            Array.from(document.querySelectorAll(`[data-library="${id}"] [style]`)).map((el) =>
+              Math.round(new DOMMatrix(getComputedStyle(el).transform).e),
+            ),
+          id,
+        );
+        check(
+          `${name}: the side cards fan out`,
+          fanned.some((x) => x < -50) && fanned.some((x) => x > 50),
+          fanned.join(', '),
+        );
       }
     }
     check('no errors in the page', thrown.length === 0, thrown.join(' | ').slice(0, 400));
