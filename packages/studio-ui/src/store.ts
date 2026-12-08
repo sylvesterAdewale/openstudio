@@ -15,7 +15,7 @@ import type { GitStatus, OutlineFile, OutlineNode } from '@openstudio/engine';
 import type { InstanceIndex } from '@openstudio/next';
 import { create } from 'zustand';
 import type { View } from './canvas/coords.js';
-import { holdState, releaseHold, replay } from './canvas/preview.js';
+import { holdState, moveHold, releaseHold, replay } from './canvas/preview.js';
 import { scrollTest } from './canvas/scrollTest.js';
 import { api, connect, hasToken, type Connection } from './engine.js';
 import { locate, locateByPath, reselect, type Located, type Selection } from './selection.js';
@@ -284,7 +284,14 @@ export const useStudio = create<StudioState>((set, get) => {
         locateByPath(next, selection.file, selection.jsxPath);
       if (node) nextSelection = { id: node.id, file: selection.file, jsxPath: node.jsxPath };
     }
-    set({ files: next, selection: nextSelection });
+    // A hold follows its element when the element's ID changes with the file.
+    const held = get().held;
+    const heldNext =
+      held && selection && nextSelection && held.id === selection.id
+        ? { ...held, id: nextSelection.id }
+        : held;
+    if (held && heldNext && heldNext.id !== held.id) moveHold(held.id, heldNext.id);
+    set({ files: next, selection: nextSelection, held: heldNext });
     void api.instances().then((instances) => set({ instances }));
   };
 
@@ -596,11 +603,15 @@ export const useStudio = create<StudioState>((set, get) => {
       if (held) {
         releaseHold(held.id);
         set({ held: null });
-        if (held.id === selected.id && held.trigger === effect.trigger) return;
+        // There is one hold at a time: pressing Hold on the held effect lets it go.
+        if (held.trigger === effect.trigger) return;
       }
-      if (holdState(selected.id, effect))
-        set({ held: { id: selected.id, trigger: effect.trigger } });
-      else notify('Preview is not ready: the page is still loading, or "motion" is not installed');
+      // Held even while the frame reloads; it shows as soon as the page is ready.
+      const shown = holdState(selected.id, effect);
+      set({ held: { id: selected.id, trigger: effect.trigger } });
+      if (!shown && !document.querySelector('iframe[data-frame]')) {
+        notify('Preview is not ready: the page is still loading, or "motion" is not installed');
+      }
     },
 
     scrollTestEffect: (index) => {

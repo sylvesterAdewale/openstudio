@@ -371,9 +371,7 @@ function EffectEditor({
   );
   const own = new Set(userPresets.map((p) => p.id));
   const label = TRIGGER_LABEL[effect.trigger];
-  const isHeld = useStudio(
-    (s) => s.held !== null && s.held.id === s.selection?.id && s.held.trigger === effect.trigger,
-  );
+  const isHeld = useStudio((s) => s.held !== null && s.held.trigger === effect.trigger);
   // Values the component sets per use (task L.3): its code keeps the prop names.
   const perUse = useStudio((s) =>
     s.selection ? locate(s.files, s.selection.id)?.node.perUse : undefined,

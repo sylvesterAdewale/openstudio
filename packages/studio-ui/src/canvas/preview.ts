@@ -69,18 +69,13 @@ function restore(el: HTMLElement, before: Before): void {
 /** Elements held in a hover or press state ("Hold state", task 2.16), until released. */
 const held = new WeakSet<Element>();
 const INSTANT = { type: 'tween', duration: 0, ease: 'linear' } as const;
-/** How a held element looked once its hold animation finished. */
-const settled = new WeakMap<Element, string>();
+/** The inline styles a hold animation left on its element once it arrived. */
+const pinned = new WeakMap<Element, Record<(typeof VISUAL)[number], string>>();
 /** When a hold animation should have ended by, with some slack. */
 const holdDeadline = new WeakMap<Element, number>();
 /** The held effect per element ID, so the hold can be put back when the page drops it. */
 const holds = new Map<string, Animation>();
 let watcher: ReturnType<typeof setInterval> | undefined;
-
-const lookOf = (el: HTMLElement) => {
-  const computed = el.ownerDocument.defaultView!.getComputedStyle(el);
-  return VISUAL.map((prop) => computed[prop]).join('|');
-};
 
 function play(motion: FrameMotion, el: HTMLElement, effect: Animation, keep = false): void {
   // A scroll effect moves its ScrollEffect wrapper with the scroll position. The preview
@@ -123,21 +118,21 @@ function play(motion: FrameMotion, el: HTMLElement, effect: Animation, keep = fa
     ...(effect.trigger === 'loop' ? { repeat: 1 } : {}),
   });
   running.set(el, controls);
-  // Held: the state stays on the element until it is released.
-  settled.delete(el);
+  // Held: the state stays on the element until it is released. Once this animation has had
+  // its length, the watcher keeps putting the exact state back (see keepHolds).
   if (keep) {
     held.add(el);
+    pinned.delete(el);
     const t = effect.transition;
     const seconds = (t?.duration ?? 1) + (t?.delay ?? 0);
     holdDeadline.set(el, performance.now() + seconds * 1000 + 500);
+    // Once it has arrived, the styles this animation wrote are the held state.
     Promise.resolve(controls).then(
       () => {
         if (running.get(el) !== controls) return;
-        // The animation may have been cut short (a re-render after a file write lets Motion
-        // put the element's values back), and would then end anywhere. So it ends with one
-        // instant pass to the exact state, and that look is the one the watcher keeps.
-        if (t?.type === 'tween' && t.duration === 0) settled.set(el, lookOf(el));
-        else play(motion, el, { ...effect, transition: INSTANT }, true);
+        const pin = {} as Record<(typeof VISUAL)[number], string>;
+        for (const prop of VISUAL) pin[prop] = el.style[prop];
+        pinned.set(el, pin);
       },
       () => undefined,
     );
@@ -191,10 +186,11 @@ export function holdState(id: string, effect: Animation): boolean {
   const shown = { ...effect, trigger: 'appear', from: undefined } as Animation;
   const copies = copiesOf(id);
   for (const { motion, el } of copies) play(motion, el, shown, true);
-  if (copies.length === 0) return false;
+  // Kept even when no frame can show it yet (one reloading after a file write, before its
+  // Motion has loaded): the watcher puts it on as soon as the element is there.
   holds.set(id, shown);
   watcher ??= setInterval(keepHolds, 250);
-  return true;
+  return copies.length > 0;
 }
 
 /**
@@ -204,14 +200,37 @@ export function holdState(id: string, effect: Animation): boolean {
 function keepHolds(): void {
   for (const [id, effect] of holds) {
     for (const { motion, el } of copiesOf(id)) {
-      const look = settled.get(el);
-      // Still animating into the state, unless it has run well past its length: an
-      // animation stopped by a re-render may never report that it ended.
-      const running_ = look === undefined && performance.now() < (holdDeadline.get(el) ?? 0);
-      if (held.has(el) && (running_ || look === lookOf(el))) continue;
-      play(motion, el, { ...effect, transition: INSTANT }, true);
+      // A copy that is new (the frame reloaded) gets the hold played onto it.
+      if (!held.has(el)) {
+        play(motion, el, effect, true);
+        continue;
+      }
+      // Arrived: write its styles back wherever something changed them. The page runs its
+      // own Motion on the same element, and a re-render after a file write lets that one put
+      // the element back at rest. Playing the hold again through the preview's Motion does
+      // nothing then: it believes the element is still held (found by the hold trace).
+      const pin = pinned.get(el);
+      if (pin) {
+        for (const prop of VISUAL) if (el.style[prop] !== pin[prop]) el.style[prop] = pin[prop];
+        continue;
+      }
+      // Not arrived, long after it should have: play the state again, at once.
+      if (performance.now() > (holdDeadline.get(el) ?? 0)) {
+        play(motion, el, { ...effect, transition: INSTANT }, true);
+      }
     }
   }
+}
+
+/**
+ * An element's ID moves with the file (it is its offset in the source), so a hold follows it
+ * there; otherwise the watcher would look for the old ID and find nothing.
+ */
+export function moveHold(from: string, to: string): void {
+  const effect = holds.get(from);
+  if (!effect || from === to) return;
+  holds.delete(from);
+  holds.set(to, effect);
 }
 
 export function releaseHold(id: string): void {

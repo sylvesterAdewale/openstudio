@@ -994,11 +994,29 @@ try {
     return false;
   };
   await page.getByRole('button', { name: 'Hold state' }).click();
-  await page.waitForTimeout(2000);
+  // What happens after the press, every 200 ms: told on a failure, to find the cause.
+  const holdTrace = [];
+  for (let i = 0; i < 10; i++) {
+    holdTrace.push(
+      await page.evaluate(() => {
+        const frame = document.querySelector('iframe[data-frame]');
+        const win = frame?.contentWindow;
+        const el = frame?.contentDocument?.querySelector('main > section.grid');
+        // A document that has reloaded loses this mark.
+        const fresh = win && !win.__traceMark;
+        if (win) win.__traceMark = true;
+        const pin = document.querySelector('button[aria-label="Hold state"]');
+        const t = el ? getComputedStyle(el).transform : 'no element';
+        return `${t === 'none' ? '1' : (t.match(/matrix\(([^,]+)/)?.[1] ?? t)}${fresh ? ' new-doc' : ''}${win?.Motion ? '' : ' no-motion'} pin=${pin?.getAttribute('aria-pressed')}`;
+      }),
+    );
+    await page.waitForTimeout(200);
+  }
+  const holdOk = await scaleBecomes(1.04);
   check(
     'Hold state keeps the hover look on the element, long after a replay would end',
-    await scaleBecomes(1.04),
-    `scale ${(await gridScale()).toFixed(3)}`,
+    holdOk,
+    `scale ${(await gridScale()).toFixed(3)}${holdOk ? '' : `; after the press: ${holdTrace.join(' | ')}`}`,
   );
   await page.getByLabel('While active Scale', { exact: true }).fill('1.1');
   check('editing a held state moves it on the element at once', await scaleBecomes(1.1));
