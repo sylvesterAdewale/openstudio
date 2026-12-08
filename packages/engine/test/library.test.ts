@@ -101,6 +101,41 @@ describe('adding from the library', () => {
     expect(await read('app/page.tsx')).toBe(PAGE);
   });
 
+  it('on a page with no imports of its own yet, follows the project: @/ if other files use it', async () => {
+    // Found by the library dogfood: a new page got '../../components/ui/…' in a project
+    // that imports through '@/' everywhere.
+    await mkdir(path.join(root, 'app/about'), { recursive: true });
+    await writeFile(
+      path.join(root, 'app/layout.tsx'),
+      "import { Nav } from '@/components/Nav';\n\nexport default function Layout({ children }: { children: React.ReactNode }) {\n  return <html><body><Nav />{children}</body></html>;\n}\n",
+    );
+    await writeFile(
+      path.join(root, 'app/about/page.tsx'),
+      'export default function About() {\n  return (\n    <main className="p-8">\n      <h1>About</h1>\n    </main>\n  );\n}\n',
+    );
+    project = new Project(root);
+    await project.scan();
+    await project.outline('/'); // the engine reads the project's files as the studio opens them
+    const tree = parseSource('app/about/page.tsx', await read('app/about/page.tsx'));
+    const main = findByPath(tree, [0, 0])!;
+    const parent = {
+      fileId: tree.fileId,
+      start: main.range.start,
+      jsxPath: main.jsxPath,
+      contentHash: tree.contentHash,
+    };
+    const reply = await project.applyOp('1', {
+      kind: 'addFromLibrary',
+      parent,
+      index: 0,
+      id: 'text-reveal',
+    });
+    expect(reply.type).toBe('applied');
+    expect(await read('app/about/page.tsx')).toContain(
+      "import { TextReveal } from '@/components/ui/text-reveal';",
+    );
+  });
+
   it('uses the @/ alias when the page does, and src/ when the app is there', async () => {
     await rm(path.join(root, 'app'), { recursive: true });
     await mkdir(path.join(root, 'src/app'), { recursive: true });

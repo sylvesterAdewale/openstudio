@@ -7,7 +7,7 @@ export function TypewriterText({
   text = 'Hello, world.',
   each = 0.06,
   cursor = true,
-  className,
+  className = 'font-mono text-2xl',
 }: {
   /** The text to type. */
   text?: string;

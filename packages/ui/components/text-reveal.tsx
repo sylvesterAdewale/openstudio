@@ -9,7 +9,7 @@ export function TextReveal({
   each = 0.08,
   rise = 16,
   duration = 0.5,
-  className,
+  className = 'text-4xl font-semibold tracking-tight',
 }: {
   /** The text to reveal. */
   text?: string;

@@ -31,6 +31,7 @@ jobs:
       - run: pnpm test:soak
       - run: pnpm dogfood
       - run: pnpm test:library
+      - run: pnpm dogfood:library
 
   # The Motion version matrix (task 2.27): the code OpenStudio writes, run with the oldest
   # supported Motion (12.34.5, decided 2026-11-25: the first release where stagger works and

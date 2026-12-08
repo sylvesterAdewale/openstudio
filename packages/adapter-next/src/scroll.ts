@@ -80,15 +80,19 @@ function propsOf(animation: Animation): Record<(typeof PROPS)[number], Literal> 
 }
 
 /**
- * How a file imports the shared component, in the file's own style: `@/components/…` when
- * it already imports through the `@/` alias, else a relative path.
+ * How a file imports a project file, in the file's own style: `@/components/…` when it
+ * already imports through the `@/` alias, else a relative path. A file with no imports of
+ * its own project files yet (a new page) follows the project: `projectUsesAlias`.
  */
 export function scrollImport(
   tree: Pick<NextSourceTree, 'path' | 'importMap'>,
   scrollFile: string,
+  projectUsesAlias = false,
 ): string {
   const bare = scrollFile.replace(/\.tsx?$/, '');
-  if ([...tree.importMap.values()].some((i) => i.source.startsWith('@/'))) {
+  const sources = [...tree.importMap.values()].map((i) => i.source);
+  const local = sources.filter((s) => s.startsWith('@/') || s.startsWith('.'));
+  if (local.some((s) => s.startsWith('@/')) || (local.length === 0 && projectUsesAlias)) {
     return `@/${bare.replace(/^src\//, '')}`;
   }
   const rel = path.posix.relative(path.posix.dirname(tree.path), bare);

@@ -21,6 +21,7 @@
     "dev:ui": "turbo run dev --filter=@openstudio/studio-ui",
     "test:perf": "turbo run build && node scripts/run-check.mjs packages/engine/scripts/check-perf.mjs",
     "dogfood": "turbo run build && node scripts/run-check.mjs packages/engine/scripts/dogfood.mjs",
+    "dogfood:library": "turbo run build && node scripts/run-check.mjs packages/engine/scripts/dogfood-library.mjs",
     "test:soak": "turbo run build && node scripts/run-check.mjs packages/engine/scripts/check-soak.mjs",
     "test:timing": "turbo run build && node scripts/run-check.mjs packages/engine/scripts/check-timing.mjs",
     "test:screens": "turbo run build && node scripts/run-check.mjs packages/engine/scripts/check-screens.mjs",

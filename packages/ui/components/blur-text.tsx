@@ -7,7 +7,7 @@ export function BlurText({
   text = 'Sharper with every word',
   each = 0.1,
   duration = 0.6,
-  className,
+  className = 'text-4xl font-semibold tracking-tight',
 }: {
   /** The text to show. */
   text?: string;

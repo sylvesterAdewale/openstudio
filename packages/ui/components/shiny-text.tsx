@@ -9,7 +9,7 @@ export function ShinyText({
   base = '#71717a',
   shine = '#ffffff',
   duration = 3,
-  className,
+  className = 'text-lg font-medium',
 }: {
   /** The text to show. */
   text?: string;

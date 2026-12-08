@@ -569,7 +569,11 @@ export class Project {
     const libraryFile = await this.ensureLibraryFile(entry);
     if (isRejection(libraryFile)) return this.rejected(id, libraryFile);
     const page = await this.fresh(file);
-    const from = scrollImport(page, libraryFile);
+    // A new page has no imports to copy: it follows the rest of the project.
+    const projectUsesAlias = [...this.trees.values()].some((t) =>
+      [...t.importMap.values()].some((i) => i.source.startsWith('@/')),
+    );
+    const from = scrollImport(page, libraryFile, projectUsesAlias);
     const taken = page.importMap.get(entry.export);
     if (taken && taken.source !== from) {
       return this.rejected(
