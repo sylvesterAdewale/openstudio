@@ -2,16 +2,10 @@
 'use client';
 
 import { motion, stagger } from 'motion/react';
+import { cn } from '@/lib/utils';
 import { Children, type ReactNode } from 'react';
 
-/** A list whose items slide in one after another as it scrolls into view. */
-export function AnimatedList({
-  children,
-  each = 0.08,
-  shift = -24,
-  duration = 0.4,
-  className,
-}: {
+export type AnimatedListProps = {
   children?: ReactNode;
   /**
    * Seconds between one item and the next.
@@ -29,10 +23,19 @@ export function AnimatedList({
    */
   duration?: number;
   className?: string;
-}) {
+};
+
+/** A list whose items slide in one after another as it scrolls into view. */
+export function AnimatedList({
+  children,
+  each = 0.08,
+  shift = -24,
+  duration = 0.4,
+  className,
+}: AnimatedListProps) {
   return (
     <motion.ul
-      className={className}
+      className={cn(className)}
       initial="hidden"
       whileInView="visible"
       viewport={{ once: true, amount: 0.3 }}

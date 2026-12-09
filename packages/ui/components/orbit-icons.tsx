@@ -2,15 +2,10 @@
 'use client';
 
 import { motion } from 'motion/react';
+import { cn } from '@/lib/utils';
 import { Children, type ReactNode } from 'react';
 
-/** Icons circling a centre, each staying upright as it goes round. */
-export function OrbitIcons({
-  children,
-  radius = 110,
-  duration = 20,
-  className = 'size-72',
-}: {
+export type OrbitIconsProps = {
   children?: ReactNode;
   /**
    * How far from the centre the icons circle, in pixels.
@@ -23,10 +18,13 @@ export function OrbitIcons({
    */
   duration?: number;
   className?: string;
-}) {
+};
+
+/** Icons circling a centre, each staying upright as it goes round. */
+export function OrbitIcons({ children, radius = 110, duration = 20, className }: OrbitIconsProps) {
   const icons = Children.toArray(children);
   return (
-    <div className={`relative ${className}`}>
+    <div className={cn('relative size-72', className)}>
       <div
         aria-hidden="true"
         className="absolute rounded-full border border-zinc-200"

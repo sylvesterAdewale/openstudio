@@ -2,17 +2,10 @@
 'use client';
 
 import { motion } from 'motion/react';
+import { cn } from '@/lib/utils';
 import type { ReactNode } from 'react';
 
-/** Wraps anything, and fades it in as it scrolls into view. */
-export function FadeIn({
-  children,
-  rise = 24,
-  duration = 0.6,
-  delay = 0,
-  amount = 0.3,
-  className,
-}: {
+export type FadeInProps = {
   children?: ReactNode;
   /**
    * How far it rises as it fades in, in pixels.
@@ -35,10 +28,20 @@ export function FadeIn({
    */
   amount?: number;
   className?: string;
-}) {
+};
+
+/** Wraps anything, and fades it in as it scrolls into view. */
+export function FadeIn({
+  children,
+  rise = 24,
+  duration = 0.6,
+  delay = 0,
+  amount = 0.3,
+  className,
+}: FadeInProps) {
   return (
     <motion.div
-      className={className}
+      className={cn(className)}
       initial={{ opacity: 0, y: rise }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, amount }}

@@ -14,12 +14,14 @@
       "types": "./dist/source.d.ts",
       "default": "./dist/source.js"
     },
-    "./components/*": "./components/*.tsx"
+    "./components/*": "./components/*.tsx",
+    "./lib/utils": "./lib/utils.ts"
   },
   "files": [
     "dist",
     "components",
-    "openstudio"
+    "openstudio",
+    "lib"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
@@ -33,7 +35,9 @@
     "@openstudio/next": "workspace:*",
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",
+    "clsx": "^2.1.1",
     "motion": "^14.14.0",
-    "react": "^19.3.1"
+    "react": "^19.3.1",
+    "tailwind-merge": "^3.7.0"
   }
 }

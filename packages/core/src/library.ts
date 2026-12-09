@@ -32,9 +32,9 @@ export const LibraryEntrySchema = z.object({
   node: NewNodeSchema,
   /**
    * Shared files the engine writes before the component: `scroll-effect` is
-   * components/openstudio/ScrollEffect.tsx, which the component imports.
+   * components/openstudio/ScrollEffect.tsx, `cn` is lib/utils.ts with the `cn()` helper.
    */
-  requires: z.array(z.enum(['scroll-effect'])).optional(),
+  requires: z.array(z.enum(['scroll-effect', 'cn'])).optional(),
   /**
    * npm packages the component needs, with the lowest version that works: `{ motion:
    * '12.34.5' }`. Adding it checks the project has them (task L.12).

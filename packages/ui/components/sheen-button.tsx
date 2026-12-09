@@ -2,15 +2,9 @@
 'use client';
 
 import { motion } from 'motion/react';
+import { cn } from '@/lib/utils';
 
-/** A button with a streak of light sweeping across it now and then. */
-export function SheenButton({
-  label = 'Start free trial',
-  duration = 0.9,
-  pause = 2.5,
-  grow = 1.03,
-  className = 'rounded-full bg-zinc-900 px-6 py-3 font-medium text-white',
-}: {
+export type SheenButtonProps = {
   /** What the button says. */
   label?: string;
   /**
@@ -29,11 +23,23 @@ export function SheenButton({
    */
   grow?: number;
   className?: string;
-}) {
+};
+
+/** A button with a streak of light sweeping across it now and then. */
+export function SheenButton({
+  label = 'Start free trial',
+  duration = 0.9,
+  pause = 2.5,
+  grow = 1.03,
+  className,
+}: SheenButtonProps) {
   return (
     <motion.button
       type="button"
-      className={`relative overflow-hidden ${className}`}
+      className={cn(
+        'relative overflow-hidden rounded-full bg-zinc-900 px-6 py-3 font-medium text-white',
+        className,
+      )}
       whileHover={{ scale: grow, transition: { type: 'spring', duration: 0.3, bounce: 0.3 } }}
       whileTap={{ scale: 0.97, transition: { type: 'spring', duration: 0.2, bounce: 0 } }}
     >

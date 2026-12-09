@@ -2,16 +2,12 @@
 'use client';
 
 import { motion } from 'motion/react';
+import { cn } from '@/lib/utils';
 import type { CSSProperties, ReactNode } from 'react';
 
 const RING = 'absolute inset-0 rounded-full border-2 border-[var(--ring)]';
 
-/** Rings that spread out from the middle one after another, like ripples on water. */
-export function RippleRings({
-  children,
-  colour = '#6366f1',
-  className = 'size-64',
-}: {
+export type RippleRingsProps = {
   children?: ReactNode;
   /**
    * The rings' colour.
@@ -19,10 +15,13 @@ export function RippleRings({
    */
   colour?: string;
   className?: string;
-}) {
+};
+
+/** Rings that spread out from the middle one after another, like ripples on water. */
+export function RippleRings({ children, colour = '#6366f1', className }: RippleRingsProps) {
   return (
     <div
-      className={`relative flex items-center justify-center ${className}`}
+      className={cn('relative flex items-center justify-center size-64', className)}
       style={{ '--ring': colour } as CSSProperties}
     >
       <motion.span

@@ -2,15 +2,10 @@
 'use client';
 
 import { motion } from 'motion/react';
+import { cn } from '@/lib/utils';
 import type { CSSProperties } from 'react';
 
-/** A status dot with a ring that keeps growing out of it and fading away. */
-export function PulseDot({
-  colour = '#22c55e',
-  grow = 2.5,
-  duration = 1.5,
-  className = '',
-}: {
+export type PulseDotProps = {
   /**
    * The dot's colour.
    * @kind colour
@@ -27,10 +22,18 @@ export function PulseDot({
    */
   duration?: number;
   className?: string;
-}) {
+};
+
+/** A status dot with a ring that keeps growing out of it and fading away. */
+export function PulseDot({
+  colour = '#22c55e',
+  grow = 2.5,
+  duration = 1.5,
+  className,
+}: PulseDotProps) {
   return (
     <span
-      className={`relative inline-flex size-3 ${className}`}
+      className={cn('relative inline-flex size-3', className)}
       style={{ '--dot': colour } as CSSProperties}
     >
       <motion.span

@@ -49,10 +49,16 @@ beforeEach(async () => {
     '{ "singleQuote": true, "printWidth": 100 }\n',
   );
   await installed('motion', '14.14.0');
+  await installed('clsx', '2.1.1');
+  await installed('tailwind-merge', '3.7.0');
   project = new Project(root);
   await project.scan();
 });
 afterAll(() => rm(root, { recursive: true, force: true }));
+
+/** The library file as copied into a project with no @/ alias: cn imported relatively. */
+const copiedWithoutAlias = () =>
+  componentSource('text-reveal').replace("from '@/lib/utils'", "from '../../lib/utils'");
 
 /** A package as the project would find it installed: its package.json is enough. */
 async function installed(name: string, version: string) {
@@ -65,7 +71,7 @@ async function installed(name: string, version: string) {
 
 describe('the packages a component needs (L.12)', () => {
   it('refuses when motion is missing, and says how to install it', async () => {
-    await rm(path.join(root, 'node_modules'), { recursive: true });
+    await rm(path.join(root, 'node_modules/motion'), { recursive: true });
     const reply = await add();
     expect(reply.type === 'rejected' && reply.message).toBe(
       'Text reveal needs motion 12.34.5 or later. Run: npm install motion',
@@ -95,7 +101,7 @@ describe('adding from the library', () => {
   it('writes the component into components/ui/, imports it and inserts it, as one undo step', async () => {
     const reply = await add();
     expect(reply.type).toBe('applied');
-    expect(await read('components/ui/text-reveal.tsx')).toBe(componentSource('text-reveal'));
+    expect(await read('components/ui/text-reveal.tsx')).toBe(copiedWithoutAlias());
     expect(await read('app/page.tsx')).toBe(
       PAGE.replace(
         "'next/link';\n",
@@ -105,7 +111,7 @@ describe('adding from the library', () => {
     // Undo takes back the insert and the import; the shared file stays.
     expect((await project.undo('2')).type).toBe('applied');
     expect(await read('app/page.tsx')).toBe(PAGE);
-    expect(await read('components/ui/text-reveal.tsx')).toBe(componentSource('text-reveal'));
+    expect(await read('components/ui/text-reveal.tsx')).toBe(copiedWithoutAlias());
   });
 
   it('formats the file with the project config', async () => {
@@ -298,5 +304,44 @@ describe('ScrollEffect for library components', () => {
     expect(await read('components/ui/parallax-image.tsx')).toContain(
       "import { ScrollEffect } from '../openstudio/ScrollEffect';",
     );
+  });
+});
+
+describe('cn() and lib/utils (L.13)', () => {
+  it('writes lib/utils.ts with cn() once, and imports it relatively without an @/ alias', async () => {
+    await add();
+    expect(await read('lib/utils.ts')).toContain('export function cn(');
+    expect(await read('components/ui/text-reveal.tsx')).toContain(
+      "import { cn } from '../../lib/utils';",
+    );
+  });
+
+  it("keeps a project's own lib/utils.ts that exports cn, as a shadcn/ui project has", async () => {
+    const own = "export function cn(...a: string[]) {\n  return a.join(' ');\n}\n";
+    await mkdir(path.join(root, 'lib'), { recursive: true });
+    await writeFile(path.join(root, 'lib/utils.ts'), own);
+    expect((await add()).type).toBe('applied');
+    expect(await read('lib/utils.ts')).toBe(own);
+  });
+
+  it('never touches a lib/utils.ts without cn: the add is refused', async () => {
+    const other = 'export const answer = 42;\n';
+    await mkdir(path.join(root, 'lib'), { recursive: true });
+    await writeFile(path.join(root, 'lib/utils.ts'), other);
+    const reply = await add();
+    expect(reply.type === 'rejected' && reply.message).toMatch(/lib\/utils\.ts has no cn\(\)/);
+    expect(await read('lib/utils.ts')).toBe(other);
+    expect(await read('app/page.tsx')).toBe(PAGE);
+  });
+
+  it('keeps @/lib/utils when tsconfig.json has the @/ alias', async () => {
+    await writeFile(
+      path.join(root, 'tsconfig.json'),
+      JSON.stringify({ compilerOptions: { paths: { '@/*': ['./*'] } } }),
+    );
+    project = new Project(root);
+    await project.scan();
+    await add();
+    expect(await read('components/ui/text-reveal.tsx')).toBe(componentSource('text-reveal'));
   });
 });

@@ -2,17 +2,10 @@
 'use client';
 
 import { motion } from 'motion/react';
+import { cn } from '@/lib/utils';
 import type { CSSProperties, ReactNode } from 'react';
 
-/** Soft blurred colour drifting slowly behind whatever is inside. */
-export function AuroraBackground({
-  children,
-  first = '#a78bfa',
-  second = '#22d3ee',
-  third = '#f472b6',
-  duration = 12,
-  className = 'min-h-80 rounded-3xl bg-zinc-950',
-}: {
+export type AuroraBackgroundProps = {
   children?: ReactNode;
   /** @kind colour */
   first?: string;
@@ -26,10 +19,23 @@ export function AuroraBackground({
    */
   duration?: number;
   className?: string;
-}) {
+};
+
+/** Soft blurred colour drifting slowly behind whatever is inside. */
+export function AuroraBackground({
+  children,
+  first = '#a78bfa',
+  second = '#22d3ee',
+  third = '#f472b6',
+  duration = 12,
+  className,
+}: AuroraBackgroundProps) {
   return (
     <div
-      className={`relative isolate flex w-full items-center justify-center overflow-hidden ${className}`}
+      className={cn(
+        'relative isolate flex w-full items-center justify-center overflow-hidden min-h-80 rounded-3xl bg-zinc-950',
+        className,
+      )}
       style={{ '--first': first, '--second': second, '--third': third } as CSSProperties}
     >
       <motion.div

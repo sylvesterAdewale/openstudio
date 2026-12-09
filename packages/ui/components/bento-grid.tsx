@@ -2,16 +2,10 @@
 'use client';
 
 import { motion, stagger } from 'motion/react';
+import { cn } from '@/lib/utils';
 import { Children, type ReactNode } from 'react';
 
-/** Tiles of mixed sizes that rise in one after another, and lift on hover. */
-export function BentoGrid({
-  children,
-  each = 0.08,
-  rise = 24,
-  lift = 4,
-  className = '',
-}: {
+export type BentoGridProps = {
   children?: ReactNode;
   /**
    * Seconds between one tile and the next.
@@ -29,10 +23,19 @@ export function BentoGrid({
    */
   lift?: number;
   className?: string;
-}) {
+};
+
+/** Tiles of mixed sizes that rise in one after another, and lift on hover. */
+export function BentoGrid({
+  children,
+  each = 0.08,
+  rise = 24,
+  lift = 4,
+  className,
+}: BentoGridProps) {
   return (
     <motion.div
-      className={`grid w-full auto-rows-[10rem] gap-4 sm:grid-cols-3 ${className}`}
+      className={cn('grid w-full auto-rows-[10rem] gap-4 sm:grid-cols-3', className)}
       initial="hidden"
       whileInView="visible"
       viewport={{ once: true, amount: 0.2 }}

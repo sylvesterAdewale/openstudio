@@ -2,15 +2,9 @@
 'use client';
 
 import { motion } from 'motion/react';
+import { cn } from '@/lib/utils';
 
-/** An image that settles out of a slight zoom and blur as it scrolls into view. */
-export function ImageReveal({
-  src = '',
-  alt = '',
-  zoom = 1.2,
-  duration = 1.2,
-  className = 'h-80 w-full rounded-2xl',
-}: {
+export type ImageRevealProps = {
   /**
    * The image: a URL, or a path in public/. Empty shows a gradient.
    * @kind image
@@ -29,10 +23,19 @@ export function ImageReveal({
    */
   duration?: number;
   className?: string;
-}) {
+};
+
+/** An image that settles out of a slight zoom and blur as it scrolls into view. */
+export function ImageReveal({
+  src = '',
+  alt = '',
+  zoom = 1.2,
+  duration = 1.2,
+  className,
+}: ImageRevealProps) {
   return (
     // A grid, so the picture fills the frame's height.
-    <div className={`grid overflow-hidden ${className}`}>
+    <div className={cn('grid overflow-hidden h-80 w-full rounded-2xl', className)}>
       <motion.div
         className="h-full"
         initial={{ opacity: 0, scale: zoom, filter: 'blur(12px)' }}

@@ -2,14 +2,9 @@
 'use client';
 
 import { motion } from 'motion/react';
+import { cn } from '@/lib/utils';
 
-/** A small badge that drifts gently up and down. */
-export function FloatingBadge({
-  text = 'New',
-  distance = 6,
-  duration = 1.6,
-  className = 'inline-flex rounded-full bg-zinc-900 px-3 py-1 text-sm font-medium text-white',
-}: {
+export type FloatingBadgeProps = {
   /** What the badge says. */
   text?: string;
   /**
@@ -23,10 +18,21 @@ export function FloatingBadge({
    */
   duration?: number;
   className?: string;
-}) {
+};
+
+/** A small badge that drifts gently up and down. */
+export function FloatingBadge({
+  text = 'New',
+  distance = 6,
+  duration = 1.6,
+  className,
+}: FloatingBadgeProps) {
   return (
     <motion.span
-      className={className}
+      className={cn(
+        'inline-flex rounded-full bg-zinc-900 px-3 py-1 text-sm font-medium text-white',
+        className,
+      )}
       initial={{ y: 0 }}
       animate={{ y: -distance }}
       transition={{

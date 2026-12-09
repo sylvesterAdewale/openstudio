@@ -20,6 +20,13 @@ describe.each(LIBRARY.map((e) => [e.id, e] as const))('%s', (id, entry) => {
     expect(tree.exportMap.get(entry.export)).toBe(entry.export);
   });
 
+  it('exports its props type and merges className with its base classes through cn()', () => {
+    expect(source).toContain(`export type ${entry.export}Props = {`);
+    expect(source).toContain("import { cn } from '@/lib/utils';");
+    // Prettier may wrap a long call over lines, with a trailing comma.
+    expect(source).toMatch(/className=\{cn\([^)]*className,?\s*\)\}/);
+  });
+
   it('starts with a header naming its id and version', () => {
     expect(source.split('\n')[0]).toBe(
       `// OpenStudio UI library: ${id} v${entry.version}. Yours to edit; OpenStudio never overwrites this file.`,
@@ -84,5 +91,15 @@ describe('Text reveal', () => {
       'rise',
       'duration',
     ]);
+  });
+});
+
+describe('cn()', () => {
+  it('lets a passed class win over a clashing base class, and keeps the rest', async () => {
+    const { cn } = await import('../lib/utils.js');
+    expect(cn('rounded-full size-8 bg-zinc-900', 'size-12')).toBe(
+      'rounded-full bg-zinc-900 size-12',
+    );
+    expect(cn('p-6', undefined, false && 'hidden')).toBe('p-6');
   });
 });

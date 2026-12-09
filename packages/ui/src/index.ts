@@ -322,5 +322,11 @@ export const LIBRARY: readonly LibraryEntry[] = [
   },
 ].map((entry) =>
   // Every component runs on Motion, from the oldest version OpenStudio supports.
-  LibraryEntrySchema.parse({ version: 1, packages: { motion: MOTION_MIN_VERSION }, ...entry }),
+  LibraryEntrySchema.parse({
+    version: 1,
+    ...entry,
+    // Every component merges its classes with cn() from lib/utils (clsx + tailwind-merge).
+    requires: ['cn', ...(entry.requires ?? [])],
+    packages: { motion: MOTION_MIN_VERSION, clsx: '2.0.0', 'tailwind-merge': '2.0.0' },
+  }),
 );

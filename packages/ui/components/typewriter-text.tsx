@@ -2,14 +2,9 @@
 'use client';
 
 import { motion, stagger } from 'motion/react';
+import { cn } from '@/lib/utils';
 
-/** Letters appear one at a time, as if typed, behind a blinking cursor. */
-export function TypewriterText({
-  text = 'Hello, world.',
-  each = 0.06,
-  cursor = true,
-  className = 'font-mono text-2xl',
-}: {
+export type TypewriterTextProps = {
   /** The text to type. */
   text?: string;
   /**
@@ -20,9 +15,17 @@ export function TypewriterText({
   /** Show a blinking cursor after the text. */
   cursor?: boolean;
   className?: string;
-}) {
+};
+
+/** Letters appear one at a time, as if typed, behind a blinking cursor. */
+export function TypewriterText({
+  text = 'Hello, world.',
+  each = 0.06,
+  cursor = true,
+  className,
+}: TypewriterTextProps) {
   return (
-    <span className={className}>
+    <span className={cn('font-mono text-2xl', className)}>
       <motion.span
         initial="hidden"
         whileInView="visible"

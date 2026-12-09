@@ -5,7 +5,10 @@
     "noEmit": true,
     "jsx": "react-jsx",
     "lib": ["ES2023", "DOM"],
-    "types": ["node"]
+    "types": ["node"],
+    "paths": {
+      "@/*": ["./*"]
+    }
   },
-  "include": ["src", "components", "openstudio", "test"]
+  "include": ["src", "components", "openstudio", "lib", "test"]
 }

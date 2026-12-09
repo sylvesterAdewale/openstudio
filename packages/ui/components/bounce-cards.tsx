@@ -2,20 +2,13 @@
 'use client';
 
 import { motion } from 'motion/react';
+import { cn } from '@/lib/utils';
 import { Children, type ReactNode } from 'react';
 
 const CARD =
   'absolute h-56 w-40 overflow-hidden rounded-2xl border-4 border-white bg-zinc-200 shadow-xl';
 
-/** Three cards that spring out into a fan as they come into view, each lifting on hover. */
-export function BounceCards({
-  children,
-  spread = 120,
-  tilt = 8,
-  bounce = 0.4,
-  lift = 10,
-  className = '',
-}: {
+export type BounceCardsProps = {
   children?: ReactNode;
   /**
    * How far the side cards move out, in pixels.
@@ -38,10 +31,20 @@ export function BounceCards({
    */
   lift?: number;
   className?: string;
-}) {
+};
+
+/** Three cards that spring out into a fan as they come into view, each lifting on hover. */
+export function BounceCards({
+  children,
+  spread = 120,
+  tilt = 8,
+  bounce = 0.4,
+  lift = 10,
+  className,
+}: BounceCardsProps) {
   const cards = Children.toArray(children);
   return (
-    <div className={`relative flex h-72 w-full items-center justify-center ${className}`}>
+    <div className={cn('relative flex h-72 w-full items-center justify-center', className)}>
       <motion.div
         className={CARD}
         initial={{ opacity: 0, x: 0, scale: 0.6, rotate: 0 }}

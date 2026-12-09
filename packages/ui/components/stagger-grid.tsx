@@ -2,6 +2,7 @@
 'use client';
 
 import { motion, stagger } from 'motion/react';
+import { cn } from '@/lib/utils';
 import { Children, type ReactNode } from 'react';
 
 const COLUMNS = {
@@ -10,15 +11,7 @@ const COLUMNS = {
   '4': 'sm:grid-cols-2 lg:grid-cols-4',
 };
 
-/** A grid whose items rise into place one after another as it scrolls into view. */
-export function StaggerGrid({
-  children,
-  columns = '3',
-  each = 0.1,
-  rise = 24,
-  duration = 0.5,
-  className = '',
-}: {
+export type StaggerGridProps = {
   children?: ReactNode;
   /** Columns on wide screens. */
   columns?: '2' | '3' | '4';
@@ -38,10 +31,20 @@ export function StaggerGrid({
    */
   duration?: number;
   className?: string;
-}) {
+};
+
+/** A grid whose items rise into place one after another as it scrolls into view. */
+export function StaggerGrid({
+  children,
+  columns = '3',
+  each = 0.1,
+  rise = 24,
+  duration = 0.5,
+  className,
+}: StaggerGridProps) {
   return (
     <motion.div
-      className={`grid gap-4 ${COLUMNS[columns]} ${className}`}
+      className={cn('grid gap-4', COLUMNS[columns], className)}
       initial="hidden"
       whileInView="visible"
       viewport={{ once: true, amount: 0.2 }}

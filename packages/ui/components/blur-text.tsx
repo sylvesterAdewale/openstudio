@@ -2,14 +2,9 @@
 'use client';
 
 import { motion, stagger } from 'motion/react';
+import { cn } from '@/lib/utils';
 
-/** Words come into focus one after another as the text scrolls into view. */
-export function BlurText({
-  text = 'Sharper with every word',
-  each = 0.1,
-  duration = 0.6,
-  className = 'text-4xl font-semibold tracking-tight',
-}: {
+export type BlurTextProps = {
   /** The text to show. */
   text?: string;
   /**
@@ -23,11 +18,19 @@ export function BlurText({
    */
   duration?: number;
   className?: string;
-}) {
+};
+
+/** Words come into focus one after another as the text scrolls into view. */
+export function BlurText({
+  text = 'Sharper with every word',
+  each = 0.1,
+  duration = 0.6,
+  className,
+}: BlurTextProps) {
   const words = text.split(' ');
   return (
     <motion.p
-      className={className}
+      className={cn('text-4xl font-semibold tracking-tight', className)}
       initial="hidden"
       whileInView="visible"
       viewport={{ once: true, amount: 0.5 }}

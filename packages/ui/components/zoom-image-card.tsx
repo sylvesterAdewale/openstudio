@@ -2,16 +2,10 @@
 'use client';
 
 import { motion } from 'motion/react';
+import { cn } from '@/lib/utils';
 import type { ReactNode } from 'react';
 
-/** A card whose picture zooms in gently under the pointer. */
-export function ZoomImageCard({
-  children,
-  src = '',
-  alt = '',
-  zoom = 1.08,
-  className = 'w-full max-w-sm rounded-2xl border border-zinc-200 bg-white',
-}: {
+export type ZoomImageCardProps = {
   children?: ReactNode;
   /**
    * The picture: a URL, or a path in public/. Empty shows a gradient.
@@ -26,9 +20,23 @@ export function ZoomImageCard({
    */
   zoom?: number;
   className?: string;
-}) {
+};
+
+/** A card whose picture zooms in gently under the pointer. */
+export function ZoomImageCard({
+  children,
+  src = '',
+  alt = '',
+  zoom = 1.08,
+  className,
+}: ZoomImageCardProps) {
   return (
-    <div className={`overflow-hidden ${className}`}>
+    <div
+      className={cn(
+        'overflow-hidden w-full max-w-sm rounded-2xl border border-zinc-200 bg-white',
+        className,
+      )}
+    >
       <div className="grid aspect-[4/3] overflow-hidden">
         <motion.div
           className="h-full"

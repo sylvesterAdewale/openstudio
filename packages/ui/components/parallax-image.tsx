@@ -1,17 +1,10 @@
 // OpenStudio UI library: parallax-image v1. Yours to edit; OpenStudio never overwrites this file.
 'use client';
 
+import { cn } from '@/lib/utils';
 import { ScrollEffect } from '../openstudio/ScrollEffect';
 
-/**
- * An image that moves against the scroll, so it seems to sit further back than the page.
- * Its movement is edited in this file with the Animate tab, for every use at once.
- */
-export function ParallaxImage({
-  src = '',
-  alt = '',
-  className = 'h-80 w-full rounded-2xl',
-}: {
+export type ParallaxImageProps = {
   /**
    * The image: a URL, or a path in public/. Empty shows a gradient.
    * @kind image
@@ -20,10 +13,16 @@ export function ParallaxImage({
   /** What the image shows, for people who cannot see it. */
   alt?: string;
   className?: string;
-}) {
+};
+
+/**
+ * An image that moves against the scroll, so it seems to sit further back than the page.
+ * Its movement is edited in this file with the Animate tab, for every use at once.
+ */
+export function ParallaxImage({ src = '', alt = '', className }: ParallaxImageProps) {
   return (
     // A grid, so the scroll wrapper and the picture inside it fill the frame's height.
-    <div className={`relative grid overflow-hidden ${className}`}>
+    <div className={cn('relative grid overflow-hidden h-80 w-full rounded-2xl', className)}>
       <ScrollEffect
         from={{ y: -40, scale: 1.3 }}
         to={{ y: 40, scale: 1.3 }}

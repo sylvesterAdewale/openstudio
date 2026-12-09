@@ -2,14 +2,9 @@
 'use client';
 
 import { motion } from 'motion/react';
+import { cn } from '@/lib/utils';
 
-/** A paragraph whose words light up as they pass the middle of the screen. */
-export function ScrollRevealText({
-  text = 'Every word lights up as you read it, and dims again once it has gone by.',
-  dim = 0.15,
-  duration = 0.3,
-  className = 'max-w-3xl text-3xl leading-snug font-medium',
-}: {
+export type ScrollRevealTextProps = {
   /** The paragraph. @kind long */
   text?: string;
   /**
@@ -23,10 +18,18 @@ export function ScrollRevealText({
    */
   duration?: number;
   className?: string;
-}) {
+};
+
+/** A paragraph whose words light up as they pass the middle of the screen. */
+export function ScrollRevealText({
+  text = 'Every word lights up as you read it, and dims again once it has gone by.',
+  dim = 0.15,
+  duration = 0.3,
+  className,
+}: ScrollRevealTextProps) {
   const words = text.split(' ');
   return (
-    <p className={className}>
+    <p className={cn('max-w-3xl text-3xl leading-snug font-medium', className)}>
       {words.map((word, i) => (
         <motion.span
           key={i}

@@ -2,15 +2,10 @@
 'use client';
 
 import { motion, stagger } from 'motion/react';
+import { cn } from '@/lib/utils';
 import { Children, type ReactNode } from 'react';
 
-/** Logos that fade in one after another, resting dim and brightening under the pointer. */
-export function LogoCloud({
-  children,
-  each = 0.08,
-  dim = 0.5,
-  className = '',
-}: {
+export type LogoCloudProps = {
   children?: ReactNode;
   /**
    * Seconds between one logo and the next.
@@ -23,10 +18,13 @@ export function LogoCloud({
    */
   dim?: number;
   className?: string;
-}) {
+};
+
+/** Logos that fade in one after another, resting dim and brightening under the pointer. */
+export function LogoCloud({ children, each = 0.08, dim = 0.5, className }: LogoCloudProps) {
   return (
     <motion.div
-      className={`flex flex-wrap items-center justify-center gap-x-12 gap-y-6 ${className}`}
+      className={cn('flex flex-wrap items-center justify-center gap-x-12 gap-y-6', className)}
       initial="hidden"
       whileInView="visible"
       viewport={{ once: true, amount: 0.5 }}

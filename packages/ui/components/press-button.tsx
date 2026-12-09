@@ -2,14 +2,9 @@
 'use client';
 
 import { motion } from 'motion/react';
+import { cn } from '@/lib/utils';
 
-/** A button that grows a little under the pointer and pushes in when pressed. */
-export function PressButton({
-  label = 'Get started',
-  grow = 1.04,
-  press = 0.96,
-  className = 'rounded-full bg-zinc-900 px-6 py-3 font-medium text-white',
-}: {
+export type PressButtonProps = {
   /** What the button says. */
   label?: string;
   /**
@@ -23,11 +18,19 @@ export function PressButton({
    */
   press?: number;
   className?: string;
-}) {
+};
+
+/** A button that grows a little under the pointer and pushes in when pressed. */
+export function PressButton({
+  label = 'Get started',
+  grow = 1.04,
+  press = 0.96,
+  className,
+}: PressButtonProps) {
   return (
     <motion.button
       type="button"
-      className={className}
+      className={cn('rounded-full bg-zinc-900 px-6 py-3 font-medium text-white', className)}
       whileHover={{ scale: grow, transition: { type: 'spring', duration: 0.3, bounce: 0.3 } }}
       whileTap={{ scale: press, transition: { type: 'spring', duration: 0.2, bounce: 0 } }}
     >

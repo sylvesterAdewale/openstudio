@@ -14,7 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { allNodes, parseSource, printNewNode, readAnimations } from '@openstudio/next';
 import { LIBRARY } from '@openstudio/ui';
-import { componentSource } from '@openstudio/ui/source';
+import { componentSource, utilsSource } from '@openstudio/ui/source';
 import { chromium } from 'playwright-core';
 import { SCROLL_EFFECT_SOURCE } from '../dist/index.js';
 import { prepareFixture } from '../../../scripts/fixture.mjs';
@@ -31,6 +31,8 @@ const check = (label, ok, detail = '') => {
 mkdirSync(path.join(root, 'components/ui'), { recursive: true });
 mkdirSync(path.join(root, 'components/openstudio'), { recursive: true });
 writeFileSync(path.join(root, 'components/openstudio/ScrollEffect.tsx'), SCROLL_EFFECT_SOURCE);
+mkdirSync(path.join(root, 'lib'), { recursive: true });
+writeFileSync(path.join(root, 'lib/utils.ts'), utilsSource());
 for (const entry of LIBRARY) {
   writeFileSync(path.join(root, `components/ui/${entry.id}.tsx`), componentSource(entry.id));
 }

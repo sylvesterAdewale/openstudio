@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { diffSplice, tidy, tidyMany } from './format.js';
@@ -28,7 +29,7 @@ import {
   type InstanceProps,
 } from '@openstudio/core';
 import { LIBRARY } from '@openstudio/ui';
-import { componentSource } from '@openstudio/ui/source';
+import { componentSource, utilsSource } from '@openstudio/ui/source';
 import {
   addPresetSplice,
   addProvider,
@@ -578,6 +579,10 @@ export class Project {
       );
     }
     // Shared files it imports come first, so the component never points at nothing.
+    if (entry.requires?.includes('cn')) {
+      const utils = await this.ensureUtilsFile();
+      if (isRejection(utils)) return this.rejected(id, utils);
+    }
     if (entry.requires?.includes('scroll-effect')) {
       const scroll = await this.ensureScrollFile();
       if (isRejection(scroll)) return this.rejected(id, scroll);
@@ -586,10 +591,7 @@ export class Project {
     if (isRejection(libraryFile)) return this.rejected(id, libraryFile);
     const page = await this.fresh(file);
     // A new page has no imports to copy: it follows the rest of the project.
-    const projectUsesAlias = [...this.trees.values()].some((t) =>
-      [...t.importMap.values()].some((i) => i.source.startsWith('@/')),
-    );
-    const from = scrollImport(page, libraryFile, projectUsesAlias);
+    const from = scrollImport(page, libraryFile, this.projectUsesAlias());
     const taken = page.importMap.get(entry.export);
     if (taken && taken.source !== from) {
       return this.rejected(
@@ -629,6 +631,12 @@ export class Project {
       );
     }
     let source = componentSource(entry.id);
+    // Components import cn from '@/lib/utils', as shadcn/ui does. A project without the @/
+    // alias gets a relative path to its lib/utils instead.
+    if (!this.projectUsesAlias()) {
+      const relative = path.posix.relative(path.posix.dirname(file), `${base}lib/utils`);
+      source = source.replaceAll("from '@/lib/utils'", `from '${relative}'`);
+    }
     try {
       const prettier = await import('prettier');
       const config = (await prettier.resolveConfig(full)) ?? {};
@@ -650,6 +658,58 @@ export class Project {
     if (!tree.exportMap.has(entry.export)) {
       return reject('unsupported', `${file} was written by someone else just now. Try again`);
     }
+    return file;
+  }
+
+  /** Whether the project imports through the `@/` alias: in its files, or in tsconfig.json. */
+  private projectUsesAlias(): boolean {
+    const inFiles = [...this.trees.values()].some((t) =>
+      [...t.importMap.values()].some((i) => i.source.startsWith('@/')),
+    );
+    if (inFiles) return true;
+    try {
+      return /"@\/\*"\s*:/.test(readFileSync(path.join(this.root, 'tsconfig.json'), 'utf8'));
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Writes `lib/utils.ts` with the `cn()` helper library components import (task L.13), if
+   * the project has none. One already there that exports `cn` (a shadcn/ui project's) is
+   * used as it is; one without it is never touched, and the add is refused.
+   */
+  private async ensureUtilsFile(): Promise<string | Rejection> {
+    const base = this.files().some((f) => f.startsWith('src/app/')) ? 'src/' : '';
+    for (const ext of ['ts', 'tsx', 'js', 'jsx']) {
+      const candidate = `${base}lib/utils.${ext}`;
+      if (!existsSync(path.join(this.root, candidate))) continue;
+      const tree = await this.load(candidate);
+      if (tree.exportMap.has('cn')) return candidate;
+      return reject(
+        'unsupported',
+        `${candidate} has no cn() helper, which library components import. Add one that joins classes with clsx and tailwind-merge, or rename that file`,
+      );
+    }
+    const file = `${base}lib/utils.ts`;
+    const full = resolveWritable(this.root, file);
+    if (typeof full !== 'string') return full;
+    let source = utilsSource();
+    try {
+      const prettier = await import('prettier');
+      const config = (await prettier.resolveConfig(full)) ?? {};
+      source = await prettier.format(source, { ...config, filepath: full });
+    } catch {
+      // Unformatted is still correct code.
+    }
+    try {
+      await mkdir(path.dirname(full), { recursive: true });
+      await writeFile(full, source, { flag: 'wx' });
+      this.ownWrites.set(file, hashContent(source));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    }
+    await this.load(file);
     return file;
   }
 

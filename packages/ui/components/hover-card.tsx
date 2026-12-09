@@ -2,15 +2,10 @@
 'use client';
 
 import { motion } from 'motion/react';
+import { cn } from '@/lib/utils';
 import type { ReactNode } from 'react';
 
-/** A card that lifts towards the pointer, with a soft shadow under it. */
-export function HoverCard({
-  children,
-  lift = 6,
-  duration = 0.3,
-  className = 'rounded-2xl border border-zinc-200 bg-white p-6',
-}: {
+export type HoverCardProps = {
   children?: ReactNode;
   /**
    * How far it lifts on hover, in pixels.
@@ -23,10 +18,13 @@ export function HoverCard({
    */
   duration?: number;
   className?: string;
-}) {
+};
+
+/** A card that lifts towards the pointer, with a soft shadow under it. */
+export function HoverCard({ children, lift = 6, duration = 0.3, className }: HoverCardProps) {
   return (
     <motion.div
-      className={className}
+      className={cn('rounded-2xl border border-zinc-200 bg-white p-6', className)}
       whileHover={{
         y: -lift,
         boxShadow: '0 20px 40px rgba(0, 0, 0, 0.12)',

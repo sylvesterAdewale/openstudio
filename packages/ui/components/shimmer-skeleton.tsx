@@ -2,13 +2,9 @@
 'use client';
 
 import { motion } from 'motion/react';
+import { cn } from '@/lib/utils';
 
-/** A loading placeholder: grey lines with a sheen sweeping across them. */
-export function ShimmerSkeleton({
-  lines = 3,
-  duration = 1.5,
-  className = 'w-full max-w-md',
-}: {
+export type ShimmerSkeletonProps = {
   /**
    * How many lines to show.
    * @min 1 @max 12 @step 1
@@ -20,9 +16,16 @@ export function ShimmerSkeleton({
    */
   duration?: number;
   className?: string;
-}) {
+};
+
+/** A loading placeholder: grey lines with a sheen sweeping across them. */
+export function ShimmerSkeleton({ lines = 3, duration = 1.5, className }: ShimmerSkeletonProps) {
   return (
-    <div role="status" aria-label="Loading" className={`flex flex-col gap-3 ${className}`}>
+    <div
+      role="status"
+      aria-label="Loading"
+      className={cn('flex flex-col gap-3 w-full max-w-md', className)}
+    >
       {Array.from({ length: lines }, (_, i) => (
         // The last line is shorter, like the end of a paragraph.
         <div

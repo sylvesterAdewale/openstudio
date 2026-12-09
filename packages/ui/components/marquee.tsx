@@ -2,14 +2,10 @@
 'use client';
 
 import { motion } from 'motion/react';
+import { cn } from '@/lib/utils';
 import { Children, type ReactNode } from 'react';
 
-/** An endless row (logos, quotes) that glides sideways and never ends. */
-export function Marquee({
-  children,
-  duration = 20,
-  className = '',
-}: {
+export type MarqueeProps = {
   children?: ReactNode;
   /**
    * Seconds for one full pass: higher is slower.
@@ -17,10 +13,13 @@ export function Marquee({
    */
   duration?: number;
   className?: string;
-}) {
+};
+
+/** An endless row (logos, quotes) that glides sideways and never ends. */
+export function Marquee({ children, duration = 20, className }: MarqueeProps) {
   const items = Children.toArray(children);
   return (
-    <div className={`overflow-hidden ${className}`}>
+    <div className={cn('overflow-hidden', className)}>
       {/* Two copies side by side; moving by half the track brings the second where the first was. */}
       <motion.div
         className="flex w-max"

@@ -2,15 +2,10 @@
 'use client';
 
 import { motion } from 'motion/react';
+import { cn } from '@/lib/utils';
 import type { CSSProperties, ReactNode } from 'react';
 
-/** A card with a beam of light running around its border, again and again. */
-export function BorderBeam({
-  children,
-  colour = '#22d3ee',
-  duration = 4,
-  className = '',
-}: {
+export type BorderBeamProps = {
   children?: ReactNode;
   /**
    * The colour of the beam.
@@ -23,10 +18,18 @@ export function BorderBeam({
    */
   duration?: number;
   className?: string;
-}) {
+};
+
+/** A card with a beam of light running around its border, again and again. */
+export function BorderBeam({
+  children,
+  colour = '#22d3ee',
+  duration = 4,
+  className,
+}: BorderBeamProps) {
   return (
     <div
-      className={`relative overflow-hidden rounded-2xl bg-zinc-200 p-0.5 ${className}`}
+      className={cn('relative overflow-hidden rounded-2xl bg-zinc-200 p-0.5', className)}
       style={{ '--beam': colour } as CSSProperties}
     >
       {/* A turning gradient behind the card; only the 2px border lets it show. */}

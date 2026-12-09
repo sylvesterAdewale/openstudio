@@ -2,16 +2,9 @@
 'use client';
 
 import { motion, stagger } from 'motion/react';
+import { cn } from '@/lib/utils';
 
-/** Words or letters rise and fade in one after another as the text scrolls into view. */
-export function TextReveal({
-  text = 'Build something people love',
-  by = 'words',
-  each = 0.08,
-  rise = 16,
-  duration = 0.5,
-  className = 'text-4xl font-semibold tracking-tight',
-}: {
+export type TextRevealProps = {
   /** The text to reveal. */
   text?: string;
   /** Reveal it a word at a time, or a letter at a time. */
@@ -32,11 +25,21 @@ export function TextReveal({
    */
   duration?: number;
   className?: string;
-}) {
+};
+
+/** Words or letters rise and fade in one after another as the text scrolls into view. */
+export function TextReveal({
+  text = 'Build something people love',
+  by = 'words',
+  each = 0.08,
+  rise = 16,
+  duration = 0.5,
+  className,
+}: TextRevealProps) {
   const pieces = by === 'letters' ? Array.from(text) : text.split(' ');
   return (
     <motion.p
-      className={className}
+      className={cn('text-4xl font-semibold tracking-tight', className)}
       initial="hidden"
       whileInView="visible"
       viewport={{ once: true, amount: 0.5 }}
