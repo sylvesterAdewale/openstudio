@@ -1,4 +1,9 @@
-import { LibraryEntrySchema, type LibraryEntry, type NewNode } from '@openstudio/core';
+import {
+  LibraryEntrySchema,
+  MOTION_MIN_VERSION,
+  type LibraryEntry,
+  type NewNode,
+} from '@openstudio/core';
 
 /**
  * The OpenStudio UI library (Phase 2.5). Each component is a plain source file in
@@ -315,4 +320,7 @@ export const LIBRARY: readonly LibraryEntry[] = [
       ),
     },
   },
-].map((entry) => LibraryEntrySchema.parse(entry));
+].map((entry) =>
+  // Every component runs on Motion, from the oldest version OpenStudio supports.
+  LibraryEntrySchema.parse({ version: 1, packages: { motion: MOTION_MIN_VERSION }, ...entry }),
+);

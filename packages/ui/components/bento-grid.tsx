@@ -1,3 +1,4 @@
+// OpenStudio UI library: bento-grid v1. Yours to edit; OpenStudio never overwrites this file.
 'use client';
 
 import { motion, stagger } from 'motion/react';

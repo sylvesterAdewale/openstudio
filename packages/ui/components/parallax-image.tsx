@@ -1,3 +1,4 @@
+// OpenStudio UI library: parallax-image v1. Yours to edit; OpenStudio never overwrites this file.
 'use client';
 
 import { ScrollEffect } from '../openstudio/ScrollEffect';

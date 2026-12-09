@@ -1,6 +1,7 @@
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { diffSplice, tidy, tidyMany } from './format.js';
+import { installCommand, missingPackages } from './packages.js';
 import { MOTION_PROVIDER_SOURCE } from './provider-file.js';
 import { SCROLL_EFFECT_SOURCE } from './scroll-file.js';
 import {
@@ -561,6 +562,21 @@ export class Project {
     if (!entry) return this.rejected(id, reject('unsupported', `No library component "${op.id}"`));
     const file = this.fileIds.get(op.parent.fileId);
     if (!file) return this.rejected(id, reject('stale-target', 'Unknown file, select again'));
+    // The packages it imports must be installed, or the page would not build (task L.12).
+    const missing = missingPackages(this.root, entry.packages);
+    if (missing.length > 0) {
+      const what = missing
+        .map((m) => `${m.name} ${m.need} or later${m.have ? ` (this project has ${m.have})` : ''}`)
+        .join(' and ');
+      const command = installCommand(
+        this.root,
+        missing.map((m) => (m.have ? `${m.name}@latest` : m.name)),
+      );
+      return this.rejected(
+        id,
+        reject('unsupported', `${entry.name} needs ${what}. Run: ${command}`),
+      );
+    }
     // Shared files it imports come first, so the component never points at nothing.
     if (entry.requires?.includes('scroll-effect')) {
       const scroll = await this.ensureScrollFile();

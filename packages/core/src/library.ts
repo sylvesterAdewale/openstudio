@@ -35,6 +35,13 @@ export const LibraryEntrySchema = z.object({
    * components/openstudio/ScrollEffect.tsx, which the component imports.
    */
   requires: z.array(z.enum(['scroll-effect'])).optional(),
+  /**
+   * npm packages the component needs, with the lowest version that works: `{ motion:
+   * '12.34.5' }`. Adding it checks the project has them (task L.12).
+   */
+  packages: z.record(z.string(), z.string().regex(/^\d+\.\d+\.\d+$/)),
+  /** Named in the header of the copied file, for telling copies apart after updates. */
+  version: z.number().int().positive(),
 });
 export type LibraryEntry = z.infer<typeof LibraryEntrySchema>;
 

@@ -1,3 +1,4 @@
+// OpenStudio UI library: fade-in v1. Yours to edit; OpenStudio never overwrites this file.
 'use client';
 
 import { motion } from 'motion/react';

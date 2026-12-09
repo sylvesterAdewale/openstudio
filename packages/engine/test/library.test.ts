@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -47,10 +48,48 @@ beforeEach(async () => {
     path.join(root, '.prettierrc.json'),
     '{ "singleQuote": true, "printWidth": 100 }\n',
   );
+  await installed('motion', '14.14.0');
   project = new Project(root);
   await project.scan();
 });
 afterAll(() => rm(root, { recursive: true, force: true }));
+
+/** A package as the project would find it installed: its package.json is enough. */
+async function installed(name: string, version: string) {
+  await mkdir(path.join(root, 'node_modules', name), { recursive: true });
+  await writeFile(
+    path.join(root, 'node_modules', name, 'package.json'),
+    JSON.stringify({ name, version }),
+  );
+}
+
+describe('the packages a component needs (L.12)', () => {
+  it('refuses when motion is missing, and says how to install it', async () => {
+    await rm(path.join(root, 'node_modules'), { recursive: true });
+    const reply = await add();
+    expect(reply.type === 'rejected' && reply.message).toBe(
+      'Text reveal needs motion 12.34.5 or later. Run: npm install motion',
+    );
+    expect(await read('app/page.tsx')).toBe(PAGE);
+    expect(existsSync(path.join(root, 'components/ui/text-reveal.tsx'))).toBe(false);
+  });
+
+  it('names a version that is too old, in the project’s own package manager', async () => {
+    await installed('motion', '11.18.2');
+    await writeFile(path.join(root, 'pnpm-lock.yaml'), '');
+    const reply = await add();
+    expect(reply.type === 'rejected' && reply.message).toBe(
+      'Text reveal needs motion 12.34.5 or later (this project has 11.18.2). Run: pnpm add motion@latest',
+    );
+  });
+
+  it('copies the file with its header naming the library id and version', async () => {
+    await add();
+    expect((await read('components/ui/text-reveal.tsx')).split('\n')[0]).toBe(
+      '// OpenStudio UI library: text-reveal v1. Yours to edit; OpenStudio never overwrites this file.',
+    );
+  });
+});
 
 describe('adding from the library', () => {
   it('writes the component into components/ui/, imports it and inserts it, as one undo step', async () => {

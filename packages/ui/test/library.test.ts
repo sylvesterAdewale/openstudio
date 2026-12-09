@@ -20,6 +20,12 @@ describe.each(LIBRARY.map((e) => [e.id, e] as const))('%s', (id, entry) => {
     expect(tree.exportMap.get(entry.export)).toBe(entry.export);
   });
 
+  it('starts with a header naming its id and version', () => {
+    expect(source.split('\n')[0]).toBe(
+      `// OpenStudio UI library: ${id} v${entry.version}. Yours to edit; OpenStudio never overwrites this file.`,
+    );
+  });
+
   it('reads back as editable effects, never custom code', () => {
     // Animated: a motion element, or an element a ScrollEffect wraps.
     const animated = [...allNodes(tree)].filter(

@@ -1,3 +1,4 @@
+// OpenStudio UI library: animated-list v1. Yours to edit; OpenStudio never overwrites this file.
 'use client';
 
 import { motion, stagger } from 'motion/react';
