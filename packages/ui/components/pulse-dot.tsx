@@ -1,7 +1,7 @@
 // OpenStudio UI library: pulse-dot v1. Yours to edit; OpenStudio never overwrites this file.
 'use client';
 
-import { motion } from 'motion/react';
+import { motion, useReducedMotion } from 'motion/react';
 import { cn } from '@/lib/utils';
 import type { CSSProperties } from 'react';
 
@@ -31,24 +31,28 @@ export function PulseDot({
   duration = 1.5,
   className,
 }: PulseDotProps) {
+  // Endless motion stops for people who ask their system for less of it (WCAG 2.2.2).
+  const reduce = useReducedMotion();
   return (
     <span
       className={cn('relative inline-flex size-3', className)}
       style={{ '--dot': colour } as CSSProperties}
     >
-      <motion.span
-        aria-hidden="true"
-        className="absolute inset-0 rounded-full bg-[var(--dot)]"
-        initial={{ opacity: 0.6, scale: 1 }}
-        animate={{ opacity: 0, scale: grow }}
-        transition={{
-          type: 'tween',
-          duration,
-          ease: 'easeOut',
-          repeat: Infinity,
-          repeatType: 'loop',
-        }}
-      />
+      {!reduce && (
+        <motion.span
+          aria-hidden="true"
+          className="absolute inset-0 rounded-full bg-[var(--dot)]"
+          initial={{ opacity: 0.6, scale: 1 }}
+          animate={{ opacity: 0, scale: grow }}
+          transition={{
+            type: 'tween',
+            duration,
+            ease: 'easeOut',
+            repeat: Infinity,
+            repeatType: 'loop',
+          }}
+        />
+      )}
       <span className="relative inline-flex size-full rounded-full bg-[var(--dot)]" />
     </span>
   );

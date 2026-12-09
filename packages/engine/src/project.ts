@@ -564,6 +564,8 @@ export class Project {
     const file = this.fileIds.get(op.parent.fileId);
     if (!file) return this.rejected(id, reject('stale-target', 'Unknown file, select again'));
     // The packages it imports must be installed, or the page would not build (task L.12).
+    // Its first animation brings the reduced-motion provider, as a first effect does (L.14).
+    const firstAnimation = ![...this.trees.values()].some((t) => usesMotion(t));
     const missing = missingPackages(this.root, entry.packages);
     if (missing.length > 0) {
       const what = missing
@@ -602,12 +604,17 @@ export class Project {
         ),
       );
     }
-    return this.applyOp(id, {
+    const reply = await this.applyOp(id, {
       kind: 'insert',
       parent: op.parent,
       index: op.index,
       node: { ...entry.node, import: { name: entry.export, from } },
     });
+    if (reply.type === 'applied' && firstAnimation) {
+      const added = await this.addProviderWithFirstAnimation();
+      if (added) reply.notice = added;
+    }
+    return reply;
   }
 
   /**

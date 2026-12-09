@@ -69,6 +69,28 @@ async function installed(name: string, version: string) {
   );
 }
 
+describe('reduced motion with the first library component (L.14)', () => {
+  it('brings the reduced-motion provider, as its own undo step before the insert', async () => {
+    const layout =
+      'import type { ReactNode } from \'react\';\n\nexport default function RootLayout({ children }: { children: ReactNode }) {\n  return (\n    <html lang="en">\n      <body>{children}</body>\n    </html>\n  );\n}\n';
+    await writeFile(path.join(root, 'app/layout.tsx'), layout);
+    project = new Project(root);
+    await project.scan();
+    const reply = await add();
+    expect(reply.type === 'applied' && reply.notice).toMatch(/reduced-motion/);
+    expect(await read('components/openstudio/motion-provider.tsx')).toContain(
+      'reducedMotion="user"',
+    );
+    expect(await read('app/layout.tsx')).toContain('<MotionProvider>{children}</MotionProvider>');
+    // One undo takes the component back; the provider stays until a second undo.
+    await project.undo('2');
+    expect(await read('app/page.tsx')).toBe(PAGE);
+    expect(await read('app/layout.tsx')).toContain('MotionProvider');
+    await project.undo('3');
+    expect(await read('app/layout.tsx')).toBe(layout);
+  });
+});
+
 describe('the packages a component needs (L.12)', () => {
   it('refuses when motion is missing, and says how to install it', async () => {
     await rm(path.join(root, 'node_modules/motion'), { recursive: true });

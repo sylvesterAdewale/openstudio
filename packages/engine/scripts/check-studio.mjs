@@ -311,8 +311,9 @@ try {
     await pageBecomes((c) => /<TextReveal by="letters" \/>/.test(c)),
   );
   // L.7: in the component's own file, values set per use show their prop, not a field.
-  await desktop.locator('p > span.inline-block').first().click();
-  await page.locator('[data-layer="motion.p"]').click();
+  await desktop.locator('p span.inline-block').first().click();
+  // The stagger parent: the first motion.span row of text-reveal.tsx (its words come after).
+  await page.locator('[data-layer="motion.span"]').first().click();
   await tab('Animate');
   const notes = async () =>
     page
@@ -343,7 +344,27 @@ try {
   check('undo takes the prop edits back one at a time', await fileBecomes(added));
   await undoFromCanvas();
   check('one undo takes the component and its import out', await fileBecomes(original));
+  // L.14: the first library component also brought the reduced-motion provider, as its own
+  // undo step. Taking it back leaves the layout as it was, for the effects below.
+  const layoutPath = path.join(root, 'app/layout.tsx');
+  check(
+    'the first library component brought reduced-motion support to the root layout',
+    readFileSync(layoutPath, 'utf8').includes('<MotionProvider>'),
+  );
+  await undoFromCanvas();
+  let layoutBack = false;
+  for (let i = 0; i < 80 && !layoutBack; i++) {
+    layoutBack = !readFileSync(layoutPath, 'utf8').includes('MotionProvider');
+    if (!layoutBack) await page.waitForTimeout(100);
+  }
+  check('one more undo takes the provider back out', layoutBack);
+  // Back to a project that animates nothing, for the first effect below: the shared files
+  // stay after an undo by design, so they are removed here, and the engine's watcher
+  // given a moment to see it.
   rmSync(path.join(root, 'components/ui'), { recursive: true, force: true });
+  rmSync(path.join(root, 'lib'), { recursive: true, force: true });
+  rmSync(path.join(root, 'components/openstudio/motion-provider.tsx'), { force: true });
+  await page.waitForTimeout(1500);
 
   await row('Counter').dragTo(row('section'), { targetPosition: { x: 60, y: 3 } });
   await page.getByRole('heading', { name: 'Counter', exact: true }).waitFor({ timeout: 15000 });

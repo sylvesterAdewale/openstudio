@@ -16,7 +16,7 @@ import { allNodes, parseSource, printNewNode, readAnimations } from '@openstudio
 import { LIBRARY } from '@openstudio/ui';
 import { componentSource, utilsSource } from '@openstudio/ui/source';
 import { chromium } from 'playwright-core';
-import { SCROLL_EFFECT_SOURCE } from '../dist/index.js';
+import { MOTION_PROVIDER_SOURCE, SCROLL_EFFECT_SOURCE } from '../dist/index.js';
 import { prepareFixture } from '../../../scripts/fixture.mjs';
 
 const root = prepareFixture('library');
@@ -31,6 +31,7 @@ const check = (label, ok, detail = '') => {
 mkdirSync(path.join(root, 'components/ui'), { recursive: true });
 mkdirSync(path.join(root, 'components/openstudio'), { recursive: true });
 writeFileSync(path.join(root, 'components/openstudio/ScrollEffect.tsx'), SCROLL_EFFECT_SOURCE);
+writeFileSync(path.join(root, 'components/openstudio/motion-provider.tsx'), MOTION_PROVIDER_SOURCE);
 mkdirSync(path.join(root, 'lib'), { recursive: true });
 writeFileSync(path.join(root, 'lib/utils.ts'), utilsSource());
 for (const entry of LIBRARY) {
@@ -46,7 +47,8 @@ const sections = LIBRARY.map((e) => {
 mkdirSync(path.join(root, 'app/library'), { recursive: true });
 writeFileSync(
   path.join(root, 'app/library/page.tsx'),
-  `${imports}\n\nexport default function Library() {\n  return (\n    <main>\n${sections}\n    </main>\n  );\n}\n`,
+  // Inside the reduced-motion provider the studio adds to a project, as a real page is.
+  `${imports}\nimport { MotionProvider } from '@/components/openstudio/motion-provider';\n\nexport default function Library() {\n  return (\n    <MotionProvider>\n    <main>\n${sections}\n    </main>\n    </MotionProvider>\n  );\n}\n`,
 );
 console.log(`${LIBRARY.length} components on app/library/page.tsx`);
 
@@ -440,8 +442,8 @@ async function inProduction() {
       await page.mouse.move(0, 0);
       const section = page.locator(`[data-library="${entry.id}"]`);
       const shot = await section.screenshot({
-        // Typewriter's cursor blinks: cover it.
-        mask: [section.locator('[aria-hidden="true"]')],
+        // Typewriter's cursor blinks: cover it, and only it (split text is aria-hidden too).
+        mask: [section.locator('[aria-hidden="true"].bg-current')],
       });
       const file = path.join(references, `library-${entry.id}.png`);
       if (updateScreens || !existsSync(file)) {
@@ -472,6 +474,65 @@ async function inProduction() {
       }
       console.log(`Pictures of each component in ${shots}`);
     }
+
+    // ---- reduced motion (L.14): for people who ask their system for less motion ----
+    // Every endless loop stands still (WCAG 2.2.2), and every entrance still ends shown.
+    const calm = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      reducedMotion: 'reduce',
+    });
+    const quiet = await calm.newPage();
+    await quiet.goto(`http://127.0.0.1:${port}/library`, { waitUntil: 'networkidle' });
+    const moving = [];
+    const hidden = [];
+    for (const entry of LIBRARY) {
+      await quiet.evaluate((id) => {
+        const box = document.querySelector(`[data-library="${id}"]`).getBoundingClientRect();
+        window.scrollTo(0, window.scrollY + box.top + box.height / 2 - window.innerHeight / 2);
+      }, entry.id);
+      await quiet.waitForTimeout(1500);
+      const looks = async () =>
+        quiet.evaluate(
+          (id) =>
+            Array.from(document.querySelectorAll(`[data-library="${id}"] *`))
+              .map((el) => {
+                const c = getComputedStyle(el);
+                return `${c.transform} ${c.opacity} ${c.backgroundPosition}`;
+              })
+              .join('|'),
+          entry.id,
+        );
+      if (LOOPS.has(entry.id) || entry.id === 'shiny-text') {
+        const seen = new Set();
+        for (let i = 0; i < (entry.id === 'sheen-button' ? 26 : 6); i++) {
+          seen.add(await looks());
+          await quiet.waitForTimeout(150);
+        }
+        if (seen.size > 1) moving.push(entry.name);
+      }
+      if (ENTRANCES.has(entry.id)) {
+        const low = await quiet.evaluate(
+          (id) =>
+            Array.from(document.querySelectorAll(`[data-library="${id}"] [style*="opacity"]`))
+              .filter((el) => el.getAttribute('aria-hidden') !== 'true')
+              .filter((el) => Number(getComputedStyle(el).opacity) < 0.99).length,
+          entry.id,
+        );
+        // Logo cloud rests dim by design.
+        if (low > 0 && entry.id !== 'logo-cloud') hidden.push(entry.name);
+      }
+    }
+    check(
+      'with reduced motion, every endless loop stands still',
+      moving.length === 0,
+      moving.length ? `still moving: ${moving.join(', ')}` : '',
+    );
+    check(
+      'with reduced motion, every entrance still ends shown',
+      hidden.length === 0,
+      hidden.length ? `not shown: ${hidden.join(', ')}` : '',
+    );
+    await calm.close();
   } finally {
     await browser?.close();
     server.kill();

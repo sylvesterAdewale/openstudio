@@ -38,25 +38,33 @@ export function TextReveal({
 }: TextRevealProps) {
   const pieces = by === 'letters' ? Array.from(text) : text.split(' ');
   return (
-    <motion.p
-      className={cn('text-4xl font-semibold tracking-tight', className)}
-      initial="hidden"
-      whileInView="visible"
-      viewport={{ once: true, amount: 0.5 }}
-      variants={{ visible: { transition: { delayChildren: stagger(each) } } }}
-    >
-      {pieces.map((piece, i) => (
-        <motion.span
-          key={i}
-          className="inline-block whitespace-pre"
-          variants={{
-            hidden: { opacity: 0, y: rise },
-            visible: { opacity: 1, y: 0, transition: { type: 'tween', duration, ease: 'easeOut' } },
-          }}
-        >
-          {by === 'words' && i < pieces.length - 1 ? `${piece} ` : piece}
-        </motion.span>
-      ))}
-    </motion.p>
+    <p className={cn('text-4xl font-semibold tracking-tight', className)}>
+      {/* Read once, whole, by screen readers; the animated pieces are hidden from them. */}
+      <span className="sr-only">{text}</span>
+      <motion.span
+        aria-hidden="true"
+        initial="hidden"
+        whileInView="visible"
+        viewport={{ once: true, amount: 0.5 }}
+        variants={{ visible: { transition: { delayChildren: stagger(each) } } }}
+      >
+        {pieces.map((piece, i) => (
+          <motion.span
+            key={i}
+            className="inline-block whitespace-pre"
+            variants={{
+              hidden: { opacity: 0, y: rise },
+              visible: {
+                opacity: 1,
+                y: 0,
+                transition: { type: 'tween', duration, ease: 'easeOut' },
+              },
+            }}
+          >
+            {by === 'words' && i < pieces.length - 1 ? `${piece} ` : piece}
+          </motion.span>
+        ))}
+      </motion.span>
+    </p>
   );
 }

@@ -30,18 +30,22 @@ export function ScrollRevealText({
   const words = text.split(' ');
   return (
     <p className={cn('max-w-3xl text-3xl leading-snug font-medium', className)}>
-      {words.map((word, i) => (
-        <motion.span
-          key={i}
-          className="inline-block whitespace-pre"
-          initial={{ opacity: dim }}
-          whileInView={{ opacity: 1 }}
-          viewport={{ once: false, amount: 1, margin: '-35% 0px -35% 0px' }}
-          transition={{ type: 'tween', duration, ease: 'easeOut' }}
-        >
-          {i < words.length - 1 ? `${word} ` : word}
-        </motion.span>
-      ))}
+      {/* Read once, whole, by screen readers; the animated pieces are hidden from them. */}
+      <span className="sr-only">{text}</span>
+      <span aria-hidden="true">
+        {words.map((word, i) => (
+          <motion.span
+            key={i}
+            className="inline-block whitespace-pre"
+            initial={{ opacity: dim }}
+            whileInView={{ opacity: 1 }}
+            viewport={{ once: false, amount: 1, margin: '-35% 0px -35% 0px' }}
+            transition={{ type: 'tween', duration, ease: 'easeOut' }}
+          >
+            {i < words.length - 1 ? `${word} ` : word}
+          </motion.span>
+        ))}
+      </span>
     </p>
   );
 }

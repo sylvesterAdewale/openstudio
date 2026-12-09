@@ -78,7 +78,10 @@ describe.each(LIBRARY.map((e) => [e.id, e] as const))('%s', (id, entry) => {
 describe('Text reveal', () => {
   it('sets its timing per use', () => {
     const tree = parseSource('components/ui/text-reveal.tsx', componentSource('text-reveal'));
-    const p = [...allNodes(tree)].find((n) => n.name === 'motion.p')!;
+    // The stagger parent: the span inside the <p> (the <p> holds the screen-reader text too).
+    const p = [...allNodes(tree)].find((n) =>
+      readAnimations(tree, n).effects.some((e) => e.stagger),
+    )!;
     expect(readAnimations(tree, p).perUse).toEqual({
       'inView.stagger.each': 'each',
       'inView.from.y': 'rise',

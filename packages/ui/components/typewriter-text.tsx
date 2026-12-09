@@ -1,7 +1,7 @@
 // OpenStudio UI library: typewriter-text v1. Yours to edit; OpenStudio never overwrites this file.
 'use client';
 
-import { motion, stagger } from 'motion/react';
+import { motion, stagger, useReducedMotion } from 'motion/react';
 import { cn } from '@/lib/utils';
 
 export type TypewriterTextProps = {
@@ -24,9 +24,14 @@ export function TypewriterText({
   cursor = true,
   className,
 }: TypewriterTextProps) {
+  // Endless motion stops for people who ask their system for less of it (WCAG 2.2.2).
+  const reduce = useReducedMotion();
   return (
     <span className={cn('font-mono text-2xl', className)}>
+      {/* Read once, whole, by screen readers; the animated pieces are hidden from them. */}
+      <span className="sr-only">{text}</span>
       <motion.span
+        aria-hidden="true"
         initial="hidden"
         whileInView="visible"
         viewport={{ once: true, amount: 0.5 }}
@@ -45,7 +50,15 @@ export function TypewriterText({
           </motion.span>
         ))}
       </motion.span>
-      {cursor && (
+      {cursor && reduce && (
+        <span
+          aria-hidden="true"
+          className="ml-0.5 inline-block w-[0.08em] self-stretch bg-current align-[-0.1em]"
+        >
+          &nbsp;
+        </span>
+      )}
+      {cursor && !reduce && (
         <motion.span
           aria-hidden="true"
           className="ml-0.5 inline-block w-[0.08em] self-stretch bg-current align-[-0.1em]"

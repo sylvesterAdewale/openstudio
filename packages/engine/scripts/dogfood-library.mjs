@@ -261,7 +261,7 @@ async function inProduction(nextBin, env) {
     // Entrances end fully shown: the revealed words and the bento tiles.
     const shown = await visit.evaluate(() => {
       const opacity = (el) => Number(getComputedStyle(el).opacity);
-      const words = Array.from(document.querySelectorAll('p > span.inline-block'))
+      const words = Array.from(document.querySelectorAll('p span.inline-block'))
         .filter((el) => el.closest('p')?.textContent?.startsWith('Design and animate'))
         .map(opacity);
       const tiles = Array.from(document.querySelectorAll('.auto-rows-\\[10rem\\] > div')).map(
