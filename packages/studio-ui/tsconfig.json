@@ -6,7 +6,8 @@
     "types": ["vite/client"],
     "noEmit": true,
     "paths": {
-      "@/lib/utils": ["../ui/lib/utils.ts"]
+      "@/lib/utils": ["../ui/lib/utils.ts"],
+      "next/image": ["./src/editor/next-image.tsx"]
     }
   },
   "include": ["src", "vite.config.ts"]

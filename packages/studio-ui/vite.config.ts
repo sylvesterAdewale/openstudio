@@ -9,6 +9,8 @@ export default defineConfig({
   resolve: {
     alias: {
       '@/lib/utils': fileURLToPath(new URL('../ui/lib/utils.ts', import.meta.url)),
+      // next/image needs the Next.js runtime; the thumbnails draw a plain picture.
+      'next/image': fileURLToPath(new URL('./src/editor/next-image.tsx', import.meta.url)),
     },
   },
   // The engine serves the built studio under this path and proxies everything else to the app.

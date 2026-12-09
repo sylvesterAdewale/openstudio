@@ -43,7 +43,20 @@ const imports = LIBRARY.map((e) => `import { ${e.export} } from '@/components/ui
 const sections = LIBRARY.map((e) => {
   const jsx = printNewNode(e.node, '        ', '  ', '\n');
   return `      <section data-library="${e.id}" className="flex min-h-[90vh] items-center justify-center p-12 text-4xl">\n${jsx}\n      </section>`;
-}).join('\n');
+})
+  // A real picture, from public/, through next/image (task L.15): the defaults show a gradient.
+  .concat(
+    `      <section data-image-test className="flex min-h-[90vh] items-center justify-center p-12">\n        <ImageReveal src="/library-test.png" alt="A test picture" />\n      </section>`,
+  )
+  .join('\n');
+mkdirSync(path.join(root, 'public'), { recursive: true });
+writeFileSync(
+  path.join(root, 'public/library-test.png'),
+  Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAHUlEQVR42mNk+M9AEmAcVTiqcFThqMJRhaMKgQAAhD8AEV1pVugAAAAASUVORK5CYII=',
+    'base64',
+  ),
+);
 mkdirSync(path.join(root, 'app/library'), { recursive: true });
 writeFileSync(
   path.join(root, 'app/library/page.tsx'),
@@ -460,6 +473,26 @@ async function inProduction() {
       );
     }
     if (written > 0) console.log(`  wrote ${written} reference image(s) to ${references}`);
+
+    // A real picture goes through next/image: optimised by Next, and loaded.
+    await page.evaluate(() =>
+      document.querySelector('[data-image-test]').scrollIntoView({ block: 'center' }),
+    );
+    await page.waitForTimeout(2500);
+    const picture = await page.evaluate(() => {
+      const img = document.querySelector('[data-image-test] img');
+      return img
+        ? { loaded: img.complete && img.naturalWidth > 0, src: img.currentSrc, alt: img.alt }
+        : null;
+    });
+    check(
+      'a picture from public/ goes through next/image, and loads',
+      picture !== null &&
+        picture.loaded &&
+        picture.src.includes('/_next/image') &&
+        picture.alt === 'A test picture',
+      JSON.stringify(picture),
+    );
 
     check('no errors in the page', thrown.length === 0, thrown.join(' | ').slice(0, 400));
 
