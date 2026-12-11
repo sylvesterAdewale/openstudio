@@ -337,6 +337,8 @@ try {
   await page.getByRole('button', { name: 'Insert', exact: true }).click();
   const insertGroup = page.getByRole('group', { name: 'Insert' });
   await insertGroup.getByRole('radio', { name: 'Library' }).click();
+  await page.waitForTimeout(1200);
+  await shot('insert-library-top');
   const thumb = insertGroup.locator('[data-library-thumbnail="text-reveal"]');
   await thumb.hover();
   check(
@@ -632,8 +634,8 @@ try {
     readFileSync(pageFile, 'utf8') === original.replace(counterLine, counterLine + counterLine),
   );
   await undoFromCanvas();
-  await page.waitForTimeout(600);
-  check('undo removes the copy', readFileSync(pageFile, 'utf8') === original);
+  // Waits for the file, like the other undo checks: a fixed 600 ms was too short on a busy machine.
+  check('undo removes the copy', await fileBecomes(original));
 
   await page.waitForFunction(
     () =>

@@ -255,5 +255,9 @@ export const PREVIEWS: Record<string, () => ReactNode> = {
 
 /** A white page behind a light block, inside its dark card. */
 function Page({ children }: { children: ReactNode }) {
-  return <div className="w-full overflow-hidden rounded-lg bg-white text-zinc-900">{children}</div>;
+  return (
+    <div className="w-full self-start overflow-hidden rounded-lg bg-white text-zinc-900">
+      {children}
+    </div>
+  );
 }

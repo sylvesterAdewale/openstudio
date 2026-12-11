@@ -1,6 +1,6 @@
 import type { NewNode } from '@openstudio/core';
 import type { OutlineNode } from '@openstudio/engine';
-import { ChevronRight, ChevronsDownUp, ChevronsUpDown, Lock, Plus } from 'lucide-react';
+import { ChevronRight, FoldVertical, Lock, Plus, UnfoldVertical } from 'lucide-react';
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { locate, useStudio } from '../store.js';
@@ -270,7 +270,7 @@ function CollapseAll() {
       onClick={() => useStudio.getState().setCollapsed(anyCollapsed ? [] : parents())}
       className="grid size-6 place-items-center rounded-control text-fg-2 hover:bg-control hover:text-fg"
     >
-      {anyCollapsed ? <ChevronsUpDown size={13} /> : <ChevronsDownUp size={13} />}
+      {anyCollapsed ? <UnfoldVertical size={13} /> : <FoldVertical size={13} />}
     </button>
   );
 }
