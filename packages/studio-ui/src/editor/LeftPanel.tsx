@@ -1,7 +1,7 @@
 import type { NewNode } from '@openstudio/core';
 import type { OutlineNode } from '@openstudio/engine';
-import { Lock, Plus } from 'lucide-react';
-import { useState, type DragEvent, type ReactNode } from 'react';
+import { ChevronRight, ChevronsDownUp, ChevronsUpDown, Lock, Plus } from 'lucide-react';
+import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { locate, useStudio } from '../store.js';
 import { cx, Segmented } from '../ui.js';
@@ -31,7 +31,16 @@ const INSERTS: { label: string; node: NewNode }[] = [
 export function LeftPanel() {
   return (
     <aside className="flex min-h-0 flex-col overflow-y-auto rounded-card bg-panel py-3">
-      <Heading action={<InsertMenu />}>Layers</Heading>
+      <Heading
+        action={
+          <div className="flex items-center gap-0.5">
+            <CollapseAll />
+            <InsertMenu />
+          </div>
+        }
+      >
+        Layers
+      </Heading>
       <Layers />
       <div className="mt-5">
         <Heading>Pages</Heading>
@@ -62,9 +71,34 @@ function InsertMenu() {
   const [at, setAt] = useState<{ top: number; left: number } | null>(null);
   const open = at !== null;
   const setOpen = (next: boolean) => setAt(next ? at : null);
+  const menu = useRef<HTMLDivElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
+  // It closes on a press outside it, on Escape, and on a click into the canvas: that one
+  // lands in the page frame, which the studio window only sees as losing focus.
+  useEffect(() => {
+    if (!open) return;
+    const outside = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (menu.current?.contains(target) || toggle.current?.contains(target)) return;
+      setAt(null);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setAt(null);
+    };
+    const blur = () => setAt(null);
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('keydown', escape);
+    window.addEventListener('blur', blur);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('keydown', escape);
+      window.removeEventListener('blur', blur);
+    };
+  }, [open]);
   return (
     <div className="relative">
       <button
+        ref={toggle}
         type="button"
         aria-label="Insert"
         aria-expanded={open}
@@ -83,6 +117,7 @@ function InsertMenu() {
       {at &&
         createPortal(
           <div
+            ref={menu}
             role="group"
             aria-label="Insert"
             style={{ top: at.top, left: at.left }}
@@ -169,7 +204,7 @@ function Layers() {
           ) : (
             file.components.flatMap((component) =>
               component.roots.map((root) => (
-                <LayerRow key={root.id} node={root} parent={null} depth={1} />
+                <LayerRow key={root.id} file={file.file} node={root} parent={null} depth={1} />
               )),
             )
           )}
@@ -201,21 +236,68 @@ type DropZone = 'before' | 'after' | 'inside';
 /** The row being dragged. Module state, because drag events cannot read their own payload. */
 let dragging: string | null = null;
 
+/** Where a row is: its file and its place in it, which edits elsewhere do not move. */
+function layerKey(file: string, node: OutlineNode): string {
+  return `${file}#${node.jsxPath.join('.')}`;
+}
+
+/**
+ * Collapses every row below the top level of each file, so a long page shows as its
+ * sections; pressed again, it opens them all.
+ */
+function CollapseAll() {
+  const files = useStudio((s) => s.files);
+  const anyCollapsed = useStudio((s) => s.collapsed.size > 0);
+  const parents = () => {
+    const keys: string[] = [];
+    const walk = (file: string, node: OutlineNode, depth: number) => {
+      if (node.children.length === 0) return;
+      if (depth > 1) keys.push(layerKey(file, node));
+      for (const child of node.children) walk(file, child, depth + 1);
+    };
+    for (const f of files)
+      for (const c of f.components) for (const r of c.roots) walk(f.file, r, 1);
+    return keys;
+  };
+  return (
+    <button
+      type="button"
+      aria-label={anyCollapsed ? 'Expand all layers' : 'Collapse all layers'}
+      title={anyCollapsed ? 'Expand all' : 'Collapse to sections'}
+      onClick={() => useStudio.getState().setCollapsed(anyCollapsed ? [] : parents())}
+      className="grid size-6 place-items-center rounded-control text-fg-2 hover:bg-control hover:text-fg"
+    >
+      {anyCollapsed ? <ChevronsUpDown size={13} /> : <ChevronsDownUp size={13} />}
+    </button>
+  );
+}
+
 /** True if `id` is `ancestor` itself or somewhere inside it. */
 function isWithin(ancestor: OutlineNode, id: string): boolean {
   return ancestor.id === id || ancestor.children.some((child) => isWithin(child, id));
 }
 
 function LayerRow({
+  file,
   node,
   parent,
   depth,
 }: {
+  file: string;
   node: OutlineNode;
   parent: OutlineNode | null;
   depth: number;
 }) {
   const selected = useStudio((s) => s.selection?.id === node.id);
+  // Collapsed rows hide their children (task C.2), except a row holding the selection,
+  // which opens so the selection is never out of sight.
+  const key = layerKey(file, node);
+  const collapsed = useStudio((s) => s.collapsed.has(key));
+  const holdsSelection = useStudio(
+    (s) => s.selection !== null && s.selection.id !== node.id && isWithin(node, s.selection.id),
+  );
+  const hasChildren = node.children.length > 0;
+  const open = !collapsed || holdsSelection;
   const hovered = useStudio((s) => s.hoverId === node.id);
   const [zone, setZone] = useState<DropZone | null>(null);
   const movable = node.editability.structure;
@@ -259,7 +341,7 @@ function LayerRow({
   };
 
   return (
-    <div role="treeitem" aria-selected={selected}>
+    <div role="treeitem" aria-selected={selected} aria-expanded={hasChildren ? open : undefined}>
       <div
         draggable={movable}
         onDragStart={(event) => {
@@ -301,6 +383,17 @@ function LayerRow({
             style={{ left: 8 + depth * 14 }}
           />
         )}
+        {hasChildren && (
+          <button
+            type="button"
+            aria-label={`${open ? 'Collapse' : 'Expand'} ${node.name || 'Fragment'}`}
+            onClick={() => useStudio.getState().toggleCollapsed(key)}
+            className="absolute grid size-4 place-items-center rounded-control text-fg-3 hover:text-fg"
+            style={{ left: depth * 14 - 8 }}
+          >
+            <ChevronRight size={11} className={cx('transition-transform', open && 'rotate-90')} />
+          </button>
+        )}
         <button
           type="button"
           data-layer={node.name}
@@ -318,10 +411,10 @@ function LayerRow({
           />
         )}
       </div>
-      {node.children.length > 0 && (
+      {hasChildren && open && (
         <div role="group">
           {node.children.map((child) => (
-            <LayerRow key={child.id} node={child} parent={node} depth={depth + 1} />
+            <LayerRow key={child.id} file={file} node={child} parent={node} depth={depth + 1} />
           ))}
         </div>
       )}

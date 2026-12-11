@@ -202,6 +202,56 @@ try {
   await desktop.locator('section.grid > h2').waitFor({ state: 'detached', timeout: 15000 });
   check('undo removes it again', readFileSync(pageFile, 'utf8') === original);
 
+  // C.1: the Insert menu closes on a press outside it, and on Escape.
+  const insertMenu = page.getByRole('group', { name: 'Insert' });
+  await page.getByRole('button', { name: 'Insert', exact: true }).click();
+  await insertMenu.waitFor();
+  await page.getByRole('heading', { name: 'Pages' }).click();
+  check(
+    'the Insert menu closes on a click outside it',
+    await insertMenu.waitFor({ state: 'detached', timeout: 3000 }).then(
+      () => true,
+      () => false,
+    ),
+  );
+  await page.getByRole('button', { name: 'Insert', exact: true }).click();
+  await insertMenu.waitFor();
+  await page.keyboard.press('Escape');
+  check(
+    'and on Escape',
+    await insertMenu.waitFor({ state: 'detached', timeout: 3000 }).then(
+      () => true,
+      () => false,
+    ),
+  );
+
+  // C.2: Layers rows collapse; collapse all shows a page as its sections.
+  const articleRows = page.locator('[data-layer="article"]');
+  await page.getByRole('button', { name: 'Collapse all layers' }).click();
+  check(
+    'collapse all hides what is inside each section',
+    (await articleRows.count()) === 0 && (await page.locator('[data-layer="section"]').count()) > 0,
+  );
+  await page.getByRole('button', { name: 'Expand section', exact: true }).first().click();
+  check('a row’s arrow shows its children again', (await articleRows.count()) > 0);
+  await page.getByRole('button', { name: 'Expand all layers' }).click();
+  await page.getByRole('button', { name: 'Collapse all layers' }).click();
+  await desktop
+    .locator('article[data-os]')
+    .first()
+    .click({ position: { x: 4, y: 4 } });
+  check(
+    'selecting inside a collapsed row opens the rows above it',
+    await articleRows
+      .first()
+      .waitFor({ timeout: 5000 })
+      .then(
+        () => true,
+        () => false,
+      ),
+  );
+  await page.getByRole('button', { name: 'Expand all layers' }).click();
+
   // L.5: the Library tab draws each component live, and adds it with its file and import.
   await row('section').click();
   await page.getByRole('button', { name: 'Insert', exact: true }).click();

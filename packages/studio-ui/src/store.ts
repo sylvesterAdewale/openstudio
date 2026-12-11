@@ -75,6 +75,11 @@ type StudioState = {
   previewReduced: boolean;
   /** A hover or press state held on the selected element in the frames (task 2.16). */
   held: { id: string; trigger: Trigger } | null;
+  /**
+   * Layers rows whose children are hidden (task C.2), by `<file>#<jsxPath>`: a place in the
+   * file, which ordinary edits elsewhere do not move.
+   */
+  collapsed: ReadonlySet<string>;
 
   init(): void;
   say(message: string): void;
@@ -118,6 +123,8 @@ type StudioState = {
   removeEffect(key: string, index: number): void;
   /** Holds the hover or press effect at `index` on the element, or lets it go. */
   toggleHold(index: number): void;
+  toggleCollapsed(key: string): void;
+  setCollapsed(keys: Iterable<string>): void;
   /** Scrolls the element into view on the canvas and fires its In view effect (2.16). */
   scrollTestEffect(index: number): void;
   /** Plays the effect at `index` on the selected element, in the frames. */
@@ -320,6 +327,7 @@ export const useStudio = create<StudioState>((set, get) => {
     reducedMotion: null,
     previewReduced: false,
     held: null,
+    collapsed: new Set(),
     breakpoint: 'desktop',
     view: { pan: { x: 48, y: 72 }, zoom: 0.4 },
     notice: null,
@@ -594,6 +602,14 @@ export const useStudio = create<StudioState>((set, get) => {
       const { from: _old, ...rest } = effect;
       editEffect({ ...rest, ...(from && Object.keys(from).length > 0 ? { from } : {}), to });
     },
+
+    toggleCollapsed: (key) => {
+      const next = new Set(get().collapsed);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      set({ collapsed: next });
+    },
+    setCollapsed: (keys) => set({ collapsed: new Set(keys) }),
 
     toggleHold: (index) => {
       const effect = selectedEffects(get())[index];
