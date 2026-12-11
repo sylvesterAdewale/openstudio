@@ -43,6 +43,7 @@ import {
   readPresets,
   applyOp,
   attributeValue,
+  extractPlan,
   buildInstanceIndex,
   describeProps,
   requiredProps,
@@ -197,6 +198,7 @@ export class Project {
     if (op.kind === 'createRoute') return this.createRoute(id, op.path, op.layout ?? false);
     if (op.kind === 'addFromLibrary') return this.addFromLibrary(id, op);
     if (op.kind === 'addComponent') return this.addComponent(id, op);
+    if (op.kind === 'extractComponent') return this.extractComponent(id, op);
     const ref =
       'target' in op
         ? op.target
@@ -591,6 +593,135 @@ export class Project {
       }
     }
     return out.sort((a, b) => a.file.localeCompare(b.file) || a.name.localeCompare(b.name));
+  }
+
+  /**
+   * "Make component" (task C.5): the selected element's markup moves into a file of its own,
+   * components/<Name>.tsx, with the imports it uses; the page gets <Name /> in its place and
+   * imports it. The page's edit is one undo step; the new file stays (as library files do).
+   */
+  private async extractComponent(
+    id: string,
+    op: Extract<EditOp, { kind: 'extractComponent' }>,
+  ): Promise<Reply> {
+    const file = this.fileIds.get(op.target.fileId);
+    if (!file) return this.rejected(id, reject('stale-target', 'Unknown file, select again'));
+    const tree = await this.fresh(file);
+    const node =
+      (op.target.contentHash === tree.contentHash
+        ? findByStart(tree, op.target.start)
+        : undefined) ?? findByPath(tree, op.target.jsxPath);
+    if (!node)
+      return this.rejected(id, reject('stale-target', 'The element moved, select it again'));
+    const plan = extractPlan(tree, node);
+    if (isRejection(plan)) return this.rejected(id, plan);
+
+    const name = op.name;
+    const base = this.files().some((f) => f.startsWith('src/app/')) ? 'src/' : '';
+    const target = `${base}components/${name}.tsx`;
+    const full = resolveWritable(this.root, target);
+    if (typeof full !== 'string') return this.rejected(id, full);
+    if (existsSync(full)) {
+      return this.rejected(
+        id,
+        reject('unsupported', `${target} already exists. Choose another name`),
+      );
+    }
+    if (
+      tree.importMap.has(name) ||
+      new RegExp(`\\b(function|const|let|class)\\s+${name}\\b`).test(tree.code)
+    ) {
+      return this.rejected(
+        id,
+        reject('unsupported', `This file already has a ${name}. Choose another name`),
+      );
+    }
+
+    // The new file: the page's 'use client', the imports the markup uses (relative paths
+    // re-pointed from the new folder), and the markup in an exported component.
+    const dir = path.posix.dirname(target);
+    const repoint = (source: string) => {
+      if (!source.startsWith('.')) return source;
+      const rel = path.posix.relative(dir, path.posix.join(path.posix.dirname(file), source));
+      return rel.startsWith('.') ? rel : `./${rel}`;
+    };
+    const bySource = new Map<string, typeof plan.carried>();
+    for (const c of plan.carried) {
+      const source = repoint(c.source);
+      bySource.set(source, [...(bySource.get(source) ?? []), c]);
+    }
+    const importLines = [...bySource].flatMap(([source, list]) => {
+      const lines: string[] = [];
+      for (const c of list.filter((x) => x.imported === '*')) {
+        lines.push(`import * as ${c.local} from '${source}';`);
+      }
+      const def = list.find((x) => x.imported === 'default');
+      const named = list
+        .filter((x) => x.imported !== '*' && x.imported !== 'default')
+        .map((x) => (x.imported === x.local ? x.local : `${x.imported} as ${x.local}`));
+      if (def || named.length > 0) {
+        const parts = [def?.local, named.length > 0 ? `{ ${named.join(', ')} }` : undefined];
+        lines.push(`import ${parts.filter(Boolean).join(', ')} from '${source}';`);
+      }
+      return lines;
+    });
+    let source =
+      (tree.isClient ? "'use client';\n\n" : '') +
+      (importLines.length > 0 ? `${importLines.join('\n')}\n\n` : '') +
+      `export function ${name}() {\n  return (\n    ${plan.jsx}\n  );\n}\n`;
+    try {
+      const prettier = await import('prettier');
+      const config = (await prettier.resolveConfig(full)) ?? {};
+      source = await prettier.format(source, { ...config, filepath: full });
+    } catch {
+      return this.rejected(
+        id,
+        reject('would-not-parse', `${name} could not be written as a component`),
+      );
+    }
+    if (parseSource(target, source).syntaxError) {
+      return this.rejected(
+        id,
+        reject('would-not-parse', `${name} could not be written as a component`),
+      );
+    }
+
+    // The page: <Name /> in the element's place, its import, and no import left unused.
+    const from = scrollImport(tree, target, this.projectUsesAlias());
+    const quote =
+      /^import[^\n]*"/m.test(tree.code) && !/^import[^\n]*'/m.test(tree.code) ? '"' : "'";
+    let next =
+      tree.code.slice(0, node.range.start) + `<${name} />` + tree.code.slice(node.range.end);
+    const importLine = `import { ${name} } from ${quote}${from}${quote};`;
+    next =
+      tree.importInsertPos > 0
+        ? `${next.slice(0, tree.importInsertPos)}\n${importLine}${next.slice(tree.importInsertPos)}`
+        : `${importLine}\n\n${next}`;
+    next = dropUnusedImports(next, new Set(plan.carried.map((c) => c.local)));
+    if (parseSource(file, next).syntaxError) {
+      return this.rejected(id, reject('would-not-parse', 'The page would not parse afterwards'));
+    }
+
+    try {
+      await mkdir(path.dirname(full), { recursive: true });
+      await writeFile(full, source, { flag: 'wx' });
+      this.ownWrites.set(target, hashContent(source));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+        return this.rejected(
+          id,
+          reject('unsupported', `${target} already exists. Choose another name`),
+        );
+      }
+      throw error;
+    }
+    await this.load(target);
+    const reply = await this.write(id, file, tree.contentHash, diffSplice(tree.code, next), []);
+    if (reply.type === 'applied') {
+      this.undoStack.push({ file, splices: this.lastInverse!, hashBefore: reply.contentHash });
+      this.redoStack = [];
+    }
+    return reply;
   }
 
   /** Inserts one of the project's own components, with its import (task C.4). */
@@ -1194,6 +1325,39 @@ function textOf(code: string, node: NextNode): string | null {
     .trim();
   if (!text) return null;
   return text.length > 40 ? `${text.slice(0, 39)}…` : text;
+}
+
+/**
+ * Removes import specifiers among `candidates` that nothing in the code uses any more, and an
+ * import left with none. A name still written anywhere else counts as used: at worst an
+ * unused import stays, never a used one goes.
+ */
+function dropUnusedImports(code: string, candidates: ReadonlySet<string>): string {
+  const importRe = /^import\s+(?!type\b)([^;'"]+?)\s+from\s+(['"])([^'"]+)\2;?[ \t]*\r?\n/gm;
+  const body = code.replace(importRe, '');
+  const used = (name: string) => new RegExp(`(?<![\\w$.])${name}(?![\\w$])`).test(body);
+  return code.replace(importRe, (whole, clause: string, q: string, source: string) => {
+    const ns = clause.match(/^\*\s+as\s+(\w+)$/);
+    if (ns) return candidates.has(ns[1]!) && !used(ns[1]!) ? '' : whole;
+    const braces = clause.match(/\{([^}]*)\}/);
+    const def =
+      clause
+        .replace(/\{[^}]*\}/, '')
+        .replace(/,/g, '')
+        .trim() || undefined;
+    const named = (braces?.[1] ?? '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const localOf = (spec: string) => spec.split(/\s+as\s+/).at(-1)!;
+    const keepDef = def && !(candidates.has(def) && !used(def)) ? def : undefined;
+    const keepNamed = named.filter((s) => !(candidates.has(localOf(s)) && !used(localOf(s))));
+    if (keepDef === def && keepNamed.length === named.length) return whole;
+    if (!keepDef && keepNamed.length === 0) return '';
+    const parts = [keepDef, keepNamed.length > 0 ? `{ ${keepNamed.join(', ')} }` : undefined];
+    const eol = whole.endsWith('\r\n') ? '\r\n' : '\n';
+    return `import ${parts.filter(Boolean).join(', ')} from ${q}${source}${q};${eol}`;
+  });
 }
 
 /** `pricing-card` -> `PricingCard`. */

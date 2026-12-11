@@ -279,6 +279,59 @@ try {
   await undoFromCanvas();
   check('undo takes it out again', await fileBecomes(original));
 
+  // C.5: Make component. The grid uses the page's own `features` list: refused, and said why.
+  await row('section').click();
+  await page.getByRole('button', { name: 'Make component' }).click();
+  await page.getByLabel('Component name').fill('Feature grid');
+  await page.getByRole('button', { name: 'Make FeatureGrid' }).click();
+  check(
+    'Make component refuses markup that uses the page’s own values, and says which',
+    await page
+      .locator('[role=status]')
+      .filter({ hasText: 'uses "features" from this page' })
+      .waitFor({ timeout: 5000 })
+      .then(
+        () => true,
+        () => false,
+      ),
+  );
+  check('and writes nothing', readFileSync(pageFile, 'utf8') === original);
+  // A heading of its own moves: into components/SectionTitle.tsx, with <SectionTitle /> left.
+  await row('section').click();
+  await page.getByRole('button', { name: 'Insert', exact: true }).click();
+  await insertMenu.getByRole('radio', { name: 'Elements' }).click();
+  await insertMenu.getByRole('button', { name: 'Heading' }).click();
+  await desktop.locator('section.grid > h2').waitFor({ timeout: 15000 });
+  const withHeading = readFileSync(pageFile, 'utf8');
+  await page.locator('[data-layer="h2"]').last().click();
+  await page.getByRole('button', { name: 'Make component' }).click();
+  await page.getByLabel('Component name').fill('SectionTitle');
+  await page.getByLabel('Component name').press('Enter');
+  const titleFile = path.join(root, 'components/SectionTitle.tsx');
+  let made = false;
+  for (let i = 0; i < 80 && !made; i++) {
+    made = readFileSync(pageFile, 'utf8').includes('<SectionTitle />');
+    if (!made) await page.waitForTimeout(100);
+  }
+  check(
+    'Make component moves the element into components/ and leaves <Name /> with its import',
+    made &&
+      existsSync(titleFile) &&
+      readFileSync(titleFile, 'utf8').includes(
+        '<h2 className="text-2xl font-semibold">Heading</h2>',
+      ) &&
+      /import \{ SectionTitle \} from '@\/components\/SectionTitle';/.test(
+        readFileSync(pageFile, 'utf8'),
+      ),
+  );
+  await desktop.locator('section.grid > h2').waitFor({ timeout: 20000 });
+  check('the page still shows it', (await desktop.locator('section.grid > h2').count()) === 1);
+  await undoFromCanvas();
+  check('undo puts the element back in the page', await fileBecomes(withHeading));
+  await undoFromCanvas();
+  await fileBecomes(original);
+  rmSync(titleFile, { force: true });
+
   // L.5: the Library tab draws each component live, and adds it with its file and import.
   await row('section').click();
   await page.getByRole('button', { name: 'Insert', exact: true }).click();

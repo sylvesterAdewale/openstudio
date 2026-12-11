@@ -166,9 +166,69 @@ function NodeInspector({ found, stableKey }: { found: Located; stableKey: string
           >
             Delete element
           </button>
+          <MakeComponent tag={node.name} />
         </Section>
       )}
     </>
+  );
+}
+
+/**
+ * "Make component" (task C.5): moves the element into components/<Name>.tsx and leaves
+ * <Name /> in its place, to be used on any page from Insert > Components.
+ */
+function MakeComponent({ tag }: { tag: string }) {
+  const run = useStudio((s) => s.run);
+  const [naming, setNaming] = useState(false);
+  const [name, setName] = useState('');
+  // Whatever is typed becomes a component name: "site footer" -> SiteFooter.
+  const pascal = name
+    .replace(/[^A-Za-z0-9]+(.)?/g, (_, c: string | undefined) => (c ? c.toUpperCase() : ''))
+    .replace(/^[^A-Za-z]+/, '')
+    .replace(/^./, (c) => c.toUpperCase());
+  const make = () => {
+    if (!pascal) return;
+    setNaming(false);
+    setName('');
+    void run({ kind: 'extractComponent', name: pascal });
+  };
+  if (!naming) {
+    return (
+      <button
+        type="button"
+        onClick={() => setNaming(true)}
+        className="h-7 rounded-control bg-control px-2 text-left font-medium text-fg-2 hover:bg-control-hover hover:text-fg"
+        title={`Move this ${tag} into a component of its own, to reuse it on any page`}
+      >
+        Make component
+      </button>
+    );
+  }
+  return (
+    <form
+      className="flex gap-1.5"
+      onSubmit={(event) => {
+        event.preventDefault();
+        make();
+      }}
+    >
+      <input
+        autoFocus
+        aria-label="Component name"
+        placeholder="SiteFooter"
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        onKeyDown={(e) => e.key === 'Escape' && setNaming(false)}
+        className="h-7 min-w-0 flex-1 rounded-control bg-control px-2 text-fg outline-none focus:outline focus:outline-accent"
+      />
+      <button
+        type="submit"
+        disabled={!pascal}
+        className="h-7 shrink-0 rounded-control bg-accent px-2.5 font-medium text-on-accent disabled:opacity-40"
+      >
+        Make {pascal || ''}
+      </button>
+    </form>
   );
 }
 

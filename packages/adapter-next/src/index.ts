@@ -1,4 +1,5 @@
 export { applyOp, type ApplyOptions } from './apply.js';
+export { extractPlan, type Carried } from './extract.js';
 export { attributeValue, describeProps, requiredProps } from './component-props.js';
 export { fileIdFor, hashContent } from './hash.js';
 export {

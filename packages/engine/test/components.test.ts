@@ -132,3 +132,113 @@ describe("the project's own components (C.4)", () => {
     );
   });
 });
+
+describe('Make component (C.5)', () => {
+  const SOURCE = [
+    "import Link from 'next/link';",
+    "import { Counter } from '../components/Counter';",
+    '',
+    'export default function Page() {',
+    '  return (',
+    '    <main className="p-8">',
+    '      <h1>',
+    '        <Link href="/">Home</Link>',
+    '      </h1>',
+    '      <footer className="border-t p-8">',
+    '        <Counter />',
+    '        <Link href="/about">About</Link>',
+    '      </footer>',
+    '    </main>',
+    '  );',
+    '}',
+    '',
+  ].join('\n');
+  const footerRef = async (): Promise<NodeRef> => {
+    const tree = parseSource('app/page.tsx', await read('app/page.tsx'));
+    const footer = findByPath(tree, [0, 0, 1])!;
+    expect(footer.name).toBe('footer');
+    return {
+      fileId: tree.fileId,
+      start: footer.range.start,
+      jsxPath: footer.jsxPath,
+      contentHash: tree.contentHash,
+    };
+  };
+
+  beforeEach(async () => {
+    await write(
+      'components/Counter.tsx',
+      'export function Counter() {\n  return <span>0</span>;\n}\n',
+    );
+    await write('app/page.tsx', SOURCE);
+    project = new Project(root);
+    await project.scan();
+  });
+
+  it('moves the element into components/<Name>.tsx with the imports it uses', async () => {
+    const reply = await project.applyOp('1', {
+      kind: 'extractComponent',
+      target: await footerRef(),
+      name: 'Banner',
+    });
+    expect(reply.type).toBe('applied');
+    expect(await read('components/Banner.tsx')).toBe(
+      [
+        "import Link from 'next/link';",
+        "import { Counter } from './Counter';",
+        '',
+        'export function Banner() {',
+        '  return (',
+        '    <footer className="border-t p-8">',
+        '      <Counter />',
+        '      <Link href="/about">About</Link>',
+        '    </footer>',
+        '  );',
+        '}',
+        '',
+      ].join('\n'),
+    );
+    // The page keeps Link (its h1 still uses it) and drops Counter, used only in the footer.
+    expect(await read('app/page.tsx')).toBe(
+      SOURCE.replace(
+        "import { Counter } from '../components/Counter';\n",
+        "import { Banner } from '../components/Banner';\n",
+      ).replace(
+        '      <footer className="border-t p-8">\n        <Counter />\n        <Link href="/about">About</Link>\n      </footer>',
+        '      <Banner />',
+      ),
+    );
+    // One undo puts the page back; the new file stays, as library files do.
+    await project.undo('2');
+    expect(await read('app/page.tsx')).toBe(SOURCE);
+    expect(await read('components/Banner.tsx')).toContain('export function Banner()');
+  });
+
+  it('then lists it with the other components, ready for any page', async () => {
+    await project.applyOp('1', {
+      kind: 'extractComponent',
+      target: await footerRef(),
+      name: 'Banner',
+    });
+    expect((await project.projectComponents()).map((c) => c.name)).toContain('Banner');
+  });
+
+  it('refuses a name already taken, by a file or in the page', async () => {
+    await write('components/Banner.tsx', 'export const x = 1;\n');
+    const taken = await project.applyOp('1', {
+      kind: 'extractComponent',
+      target: await footerRef(),
+      name: 'Banner',
+    });
+    expect(taken.type === 'rejected' && taken.message).toBe(
+      'components/Banner.tsx already exists. Choose another name',
+    );
+    const inPage = await project.applyOp('1', {
+      kind: 'extractComponent',
+      target: await footerRef(),
+      name: 'Link',
+    });
+    expect(inPage.type === 'rejected' && inPage.message).toMatch(/already has a Link/);
+    expect(await read('app/page.tsx')).toBe(SOURCE);
+  });
+});

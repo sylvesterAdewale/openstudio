@@ -41,6 +41,8 @@ export type NodeOp =
   | { kind: 'insert'; node: NewNode }
   /** Adds a library component as the last child of the selection (task L.5). */
   | { kind: 'addFromLibrary'; id: string }
+  /** Moves the selection into a component of its own (task C.5). */
+  | { kind: 'extractComponent'; name: string }
   /** Adds one of the project's own components inside the selection (task C.4). */
   | { kind: 'addComponent'; file: string; export: string };
 
