@@ -252,6 +252,33 @@ try {
   );
   await page.getByRole('button', { name: 'Expand all layers' }).click();
 
+  // C.4: the Components tab lists the project's own components and inserts them.
+  await row('section').click();
+  await page.getByRole('button', { name: 'Insert', exact: true }).click();
+  await insertMenu.getByRole('radio', { name: 'Components' }).click();
+  await insertMenu.getByRole('button', { name: 'Add Counter' }).waitFor({ timeout: 10000 });
+  const listed = await insertMenu
+    .getByRole('button', { name: /^Add / })
+    .evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')));
+  check(
+    "the Components tab lists the project's components",
+    listed.includes('Add Counter') && listed.includes('Add Hero'),
+    listed.join(', '),
+  );
+  await insertMenu.getByRole('button', { name: 'Add Counter' }).click();
+  let addedCounter = false;
+  for (let i = 0; i < 80 && !addedCounter; i++) {
+    addedCounter = readFileSync(pageFile, 'utf8').includes('        <Counter />\n      </section>');
+    if (!addedCounter) await page.waitForTimeout(100);
+  }
+  const afterCounter = readFileSync(pageFile, 'utf8');
+  check(
+    'adding one inserts it inside the selection, reusing the import the page has',
+    addedCounter && afterCounter.match(/from '@\/components\/Counter'/g)?.length === 1,
+  );
+  await undoFromCanvas();
+  check('undo takes it out again', await fileBecomes(original));
+
   // L.5: the Library tab draws each component live, and adds it with its file and import.
   await row('section').click();
   await page.getByRole('button', { name: 'Insert', exact: true }).click();

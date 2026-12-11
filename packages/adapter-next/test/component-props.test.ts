@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeProps } from '../src/index.js';
+import { describeProps, requiredProps } from '../src/index.js';
 
 describe("describeProps: a component's editable props, from its signature", () => {
   it('reads kinds, defaults, doc text and tags from an inline type', () => {
@@ -74,5 +74,31 @@ export function Box({ children, className, onOpen, at = Date.now() }: {
       [],
     );
     expect(describeProps('export function A() { return null; }', 'B')).toEqual([]);
+  });
+});
+
+describe('requiredProps: what an insert must pass (C.4)', () => {
+  it('gives each required prop a placeholder, and leaves optional and defaulted ones out', () => {
+    const code = `type Props = { title: string; count: number; open: boolean; tone: 'a' | 'b'; note?: string; size?: number };
+export function Card({ title, count, open, tone, size = 2 }: Props) { return <div />; }`;
+    expect(requiredProps(code, 'Card')).toEqual([
+      { name: 'title', value: 'title' },
+      { name: 'count', value: 0 },
+      { name: 'open', value: false },
+      { name: 'tone', value: 'a' },
+    ]);
+  });
+
+  it('is blocked by a required prop no literal can stand in for', () => {
+    const code = `import type { ReactNode } from 'react';
+export function Shell({ children }: { children: ReactNode }) { return <div>{children}</div>; }
+export function Button({ onClick }: { onClick: () => void }) { return <button onClick={onClick} />; }`;
+    expect(requiredProps(code, 'Shell')).toEqual({ blocked: 'children' });
+    expect(requiredProps(code, 'Button')).toEqual({ blocked: 'onClick' });
+  });
+
+  it('is empty for a component that takes nothing, or whose props are all optional', () => {
+    expect(requiredProps('export function A() { return null; }', 'A')).toEqual([]);
+    expect(requiredProps('export const B = (props: { x?: number }) => null;', 'B')).toEqual([]);
   });
 });

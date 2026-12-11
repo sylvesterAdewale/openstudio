@@ -22,6 +22,17 @@ export const EditOpSchema = z.discriminatedUnion('kind', [
     index,
     id: z.string().min(1),
   }),
+  /**
+   * Inserts one of the project's own components (task C.4), with its import and a
+   * placeholder for each prop it cannot be used without.
+   */
+  z.object({
+    kind: z.literal('addComponent'),
+    parent: NodeRefSchema,
+    index,
+    file: z.string().min(1),
+    export: z.string().min(1),
+  }),
   z.object({
     kind: z.literal('move'),
     target: NodeRefSchema,

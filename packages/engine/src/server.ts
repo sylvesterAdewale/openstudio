@@ -281,6 +281,8 @@ async function api(url: URL, res: ServerResponse, project: Project): Promise<voi
       const props = await project.propsOf(url.searchParams.get('id') ?? '');
       return props ? send(res, 200, props) : send(res, 404, { error: 'Not a component instance' });
     }
+    case 'components':
+      return send(res, 200, await project.projectComponents());
     case 'instances':
       return send(res, 200, project.instanceIndex());
     case 'presets':

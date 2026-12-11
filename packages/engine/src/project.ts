@@ -27,6 +27,7 @@ import {
   type Preset,
   type LibraryEntry,
   type InstanceProps,
+  type ProjectComponent,
 } from '@openstudio/core';
 import { LIBRARY } from '@openstudio/ui';
 import { componentSource, utilsSource } from '@openstudio/ui/source';
@@ -44,6 +45,7 @@ import {
   attributeValue,
   buildInstanceIndex,
   describeProps,
+  requiredProps,
   commitSplices,
   fileIdFor,
   findByPath,
@@ -194,6 +196,7 @@ export class Project {
   async applyOp(id: string, op: EditOp): Promise<Reply> {
     if (op.kind === 'createRoute') return this.createRoute(id, op.path, op.layout ?? false);
     if (op.kind === 'addFromLibrary') return this.addFromLibrary(id, op);
+    if (op.kind === 'addComponent') return this.addComponent(id, op);
     const ref =
       'target' in op
         ? op.target
@@ -555,6 +558,101 @@ export class Project {
    * `components/ui/` once, then it is inserted as an ordinary `insert` with its import, which
    * is the one undo step. Like ScrollEffect, the file is shared and not part of undo.
    */
+  /**
+   * The project's own components, for the Insert menu (task C.4): every component exported
+   * from a file under components/ (or src/components/), shadcn/ui and other installed ones
+   * included. OpenStudio's own shared files are left out.
+   */
+  async projectComponents(): Promise<ProjectComponent[]> {
+    const out: ProjectComponent[] = [];
+    for (const file of this.files()) {
+      if (!/^(src\/)?components\/.+\.[jt]sx$/.test(file)) continue;
+      if (/(^|\/)components\/openstudio\//.test(file)) continue;
+      const tree = await this.fresh(file);
+      if (tree.syntaxError) continue;
+      const components = new Set(tree.components.map((c) => c.name));
+      for (const [exported, local] of tree.exportMap) {
+        if (!components.has(local)) continue;
+        // A default export is used by its own name, or else by its file's.
+        const name =
+          exported === 'default'
+            ? /^[A-Z]/.test(local)
+              ? local
+              : pascal(path.posix.basename(file).replace(/\.[jt]sx$/, ''))
+            : exported;
+        if (!/^[A-Z][A-Za-z0-9]*$/.test(name)) continue;
+        const required = requiredProps(tree.code, exported);
+        out.push({
+          name,
+          export: exported,
+          file,
+          ...('blocked' in required ? { blocked: required.blocked } : {}),
+        });
+      }
+    }
+    return out.sort((a, b) => a.file.localeCompare(b.file) || a.name.localeCompare(b.name));
+  }
+
+  /** Inserts one of the project's own components, with its import (task C.4). */
+  private async addComponent(
+    id: string,
+    op: Extract<EditOp, { kind: 'addComponent' }>,
+  ): Promise<Reply> {
+    const entry = (await this.projectComponents()).find(
+      (c) => c.file === op.file && c.export === op.export,
+    );
+    if (!entry)
+      return this.rejected(id, reject('unsupported', `No component "${op.export}" in ${op.file}`));
+    if (entry.blocked) {
+      return this.rejected(
+        id,
+        reject(
+          'unsupported',
+          `${entry.name} needs its "${entry.blocked}" prop, which can only be set in code`,
+        ),
+      );
+    }
+    const file = this.fileIds.get(op.parent.fileId);
+    if (!file) return this.rejected(id, reject('stale-target', 'Unknown file, select again'));
+    if (file === entry.file) {
+      return this.rejected(
+        id,
+        reject('unsupported', `${entry.name} cannot be placed inside itself`),
+      );
+    }
+    const page = await this.fresh(file);
+    const from = scrollImport(page, entry.file, this.projectUsesAlias());
+    const taken = page.importMap.get(entry.name);
+    if (taken && taken.source !== from) {
+      return this.rejected(
+        id,
+        reject(
+          'unsupported',
+          `This file already imports a different ${entry.name} from "${taken.source}"`,
+        ),
+      );
+    }
+    const code = (await this.fresh(entry.file)).code;
+    const required = requiredProps(code, entry.export);
+    const props = Array.isArray(required)
+      ? Object.fromEntries(required.map((p) => [p.name, p.value]))
+      : {};
+    return this.applyOp(id, {
+      kind: 'insert',
+      parent: op.parent,
+      index: op.index,
+      node: {
+        tag: entry.name,
+        ...(Object.keys(props).length > 0 ? { props } : {}),
+        import: {
+          name: entry.name,
+          from,
+          ...(entry.export === 'default' ? { default: true } : {}),
+        },
+      },
+    });
+  }
+
   private async addFromLibrary(
     id: string,
     op: Extract<EditOp, { kind: 'addFromLibrary' }>,
@@ -1097,6 +1195,10 @@ function textOf(code: string, node: NextNode): string | null {
   if (!text) return null;
   return text.length > 40 ? `${text.slice(0, 39)}…` : text;
 }
+
+/** `pricing-card` -> `PricingCard`. */
+const pascal = (name: string) =>
+  name.replace(/(^|[-_\s]+)([a-z0-9])/gi, (_, _sep, c: string) => c.toUpperCase());
 
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 

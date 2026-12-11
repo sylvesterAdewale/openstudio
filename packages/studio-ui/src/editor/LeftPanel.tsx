@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'rea
 import { createPortal } from 'react-dom';
 import { locate, useStudio } from '../store.js';
 import { cx, Segmented } from '../ui.js';
+import { ComponentList } from './Components.js';
 import { LibraryList } from './Library.js';
 
 /** What Insert can add. Plain elements with Tailwind classes, nothing custom. */
@@ -66,7 +67,7 @@ function Heading({ children, action }: { children: ReactNode; action?: ReactNode
 function InsertMenu() {
   const selection = useStudio((s) => s.selection);
   const run = useStudio((s) => s.run);
-  const [tab, setTab] = useState<'elements' | 'library'>('elements');
+  const [tab, setTab] = useState<'elements' | 'components' | 'library'>('elements');
   // Where the menu opens: beside the panel, which scrolls and so would clip it.
   const [at, setAt] = useState<{ top: number; left: number } | null>(null);
   const open = at !== null;
@@ -130,10 +131,12 @@ function InsertMenu() {
                 onChange={setTab}
                 options={[
                   { value: 'elements', label: 'Elements' },
+                  { value: 'components', label: 'Components' },
                   { value: 'library', label: 'Library' },
                 ]}
               />
             </div>
+            {tab === 'components' && <ComponentList onPick={() => setOpen(false)} />}
             {tab === 'library' && <LibraryList onPick={() => setOpen(false)} />}
             {tab === 'elements' &&
               INSERTS.map((item) => (

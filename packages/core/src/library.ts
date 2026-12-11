@@ -107,3 +107,16 @@ export const InstancePropsSchema = z.object({
   props: z.array(InstancePropSchema),
 });
 export type InstanceProps = z.infer<typeof InstancePropsSchema>;
+
+/** One of the project's own components, for the Insert menu's Components tab (task C.4). */
+export const ProjectComponentSchema = z.object({
+  /** The name it is used by: `<Card />`. */
+  name: z.string(),
+  /** How the file exports it: a name, or `default`. */
+  export: z.string(),
+  /** The file it lives in, relative to the project. */
+  file: z.string(),
+  /** A required prop no placeholder can stand in for: it cannot be inserted from the studio. */
+  blocked: z.string().optional(),
+});
+export type ProjectComponent = z.infer<typeof ProjectComponentSchema>;

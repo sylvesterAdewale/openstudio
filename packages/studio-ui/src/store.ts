@@ -40,7 +40,9 @@ export type NodeOp =
   /** Adds a new element as the last child of the selection. */
   | { kind: 'insert'; node: NewNode }
   /** Adds a library component as the last child of the selection (task L.5). */
-  | { kind: 'addFromLibrary'; id: string };
+  | { kind: 'addFromLibrary'; id: string }
+  /** Adds one of the project's own components inside the selection (task C.4). */
+  | { kind: 'addComponent'; file: string; export: string };
 
 type StudioState = {
   status: Status;
@@ -425,11 +427,19 @@ export const useStudio = create<StudioState>((set, get) => {
       const op: EditOp =
         nodeOp.kind === 'insert'
           ? { kind: 'insert', parent: target, index: found.node.slots, node: nodeOp.node }
-          : nodeOp.kind === 'addFromLibrary'
-            ? { kind: 'addFromLibrary', parent: target, index: found.node.slots, id: nodeOp.id }
-            : nodeOp.kind === 'wrap'
-              ? { kind: 'wrap', targets: [target], with: nodeOp.with }
-              : { ...nodeOp, target };
+          : nodeOp.kind === 'addComponent'
+            ? {
+                kind: 'addComponent',
+                parent: target,
+                index: found.node.slots,
+                file: nodeOp.file,
+                export: nodeOp.export,
+              }
+            : nodeOp.kind === 'addFromLibrary'
+              ? { kind: 'addFromLibrary', parent: target, index: found.node.slots, id: nodeOp.id }
+              : nodeOp.kind === 'wrap'
+                ? { kind: 'wrap', targets: [target], with: nodeOp.with }
+                : { ...nodeOp, target };
       await settle(await connection.send({ type: 'op', op }), target);
     },
 

@@ -65,6 +65,55 @@ export function describeProps(code: string, exportName: string): PropSpec[] {
   return out;
 }
 
+/**
+ * The props a component cannot be used without (not optional, no default), each with a
+ * placeholder an insert can write so the page still type-checks: its own name for text,
+ * 0, false, the first choice. A required prop no literal can stand in for (children, a
+ * function, an object) is returned as `blocked`, with its name (task C.4).
+ */
+export function requiredProps(
+  code: string,
+  exportName: string,
+): { name: string; value: string | number | boolean }[] | { blocked: string } {
+  const file = parseTsx(code);
+  if (file.errors?.length) return [];
+  const fn = findComponent(file.program, exportName);
+  const param = fn?.params[0];
+  if (!param) return [];
+  const withDefault = new Set<string>();
+  if (param.type === 'ObjectPattern') {
+    for (const prop of param.properties) {
+      if (prop.type === 'ObjectProperty' && prop.key.type === 'Identifier') {
+        if (prop.value.type === 'AssignmentPattern') withDefault.add(prop.key.name);
+      }
+    }
+  }
+  const annotation =
+    param.type === 'ObjectPattern' || param.type === 'Identifier' ? param.typeAnnotation : null;
+  if (annotation?.type !== 'TSTypeAnnotation') return [];
+  const out: { name: string; value: string | number | boolean }[] = [];
+  for (const member of membersOf(annotation.typeAnnotation, file.program)) {
+    if (member.type !== 'TSPropertySignature' || member.key.type !== 'Identifier') continue;
+    const name = member.key.name;
+    if (member.optional || withDefault.has(name) || name === 'key' || name === 'ref') continue;
+    const type = member.typeAnnotation?.typeAnnotation;
+    const spec = type
+      ? (specOf(type, { name, label: name }, undefined, {}) as PropSpec | undefined)
+      : undefined;
+    if (!spec || name === 'children') return { blocked: name };
+    const value =
+      spec.kind === 'text'
+        ? name
+        : spec.kind === 'number'
+          ? 0
+          : spec.kind === 'boolean'
+            ? false
+            : spec.options[0]!;
+    out.push({ name, value });
+  }
+  return out;
+}
+
 type Fn = t.FunctionDeclaration | t.ArrowFunctionExpression | t.FunctionExpression;
 
 /** The function behind an exported name: a declaration, or a `const` holding one. */
