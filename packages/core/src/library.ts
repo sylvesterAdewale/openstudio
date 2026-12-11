@@ -7,6 +7,8 @@ import { NewNodeSchema } from './node.js';
  */
 
 export const LIBRARY_CATEGORIES = [
+  // Built-in blocks (task C.6): navbar, header, footer and co. No animation of their own.
+  'block',
   'text',
   'section',
   'card',

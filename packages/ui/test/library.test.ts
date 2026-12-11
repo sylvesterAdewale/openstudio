@@ -13,9 +13,13 @@ describe.each(LIBRARY.map((e) => [e.id, e] as const))('%s', (id, entry) => {
   const source = componentSource(id);
   const tree = parseSource(`components/ui/${id}.tsx`, source);
 
-  it('parses, is a client file, and imports nothing from OpenStudio', () => {
+  // Blocks (task C.6) have no animation: Server Components, with no Motion in them.
+  const block = entry.category === 'block';
+
+  it('parses, imports nothing from OpenStudio, and is a client file when it animates', () => {
     expect(tree.syntaxError).toBeUndefined();
-    expect(tree.isClient).toBe(true);
+    expect(tree.isClient).toBe(!block);
+    if (block) expect(source).not.toMatch(/from 'motion/);
     expect(source).not.toMatch(/@openstudio\//);
     expect(tree.exportMap.get(entry.export)).toBe(entry.export);
   });
@@ -24,7 +28,7 @@ describe.each(LIBRARY.map((e) => [e.id, e] as const))('%s', (id, entry) => {
     expect(source).toContain(`export type ${entry.export}Props = {`);
     expect(source).toContain("import { cn } from '@/lib/utils';");
     // Prettier may wrap a long call over lines, with a trailing comma.
-    expect(source).toMatch(/className=\{cn\([^)]*className,?\s*\)\}/);
+    expect(source).toMatch(/cn\([^;]*?\bclassName,?\s*\)/);
   });
 
   it('starts with a header naming its id and version', () => {
@@ -38,7 +42,7 @@ describe.each(LIBRARY.map((e) => [e.id, e] as const))('%s', (id, entry) => {
     const animated = [...allNodes(tree)].filter(
       (n) => n.name.startsWith('motion.') || readAnimations(tree, n).effects.length > 0,
     );
-    expect(animated.length).toBeGreaterThan(0);
+    expect(animated.length > 0).toBe(!block);
     for (const node of animated) {
       const read = readAnimations(tree, node);
       expect(read.custom, `<${node.name}> at ${JSON.stringify(node.jsxPath)}`).toBe(false);

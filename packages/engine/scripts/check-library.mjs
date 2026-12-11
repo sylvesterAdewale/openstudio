@@ -307,6 +307,8 @@ async function inProduction() {
 
     for (const entry of LIBRARY) {
       const { id, name } = entry;
+      // Blocks (task C.6) do not animate: their size and reference picture are their checks.
+      if (entry.category === 'block') continue;
       if (id === 'scroll-reveal-text') {
         await centre(id, 1200);
         const lit = (await opacities(id)).filter((o) => o.opacity > 0.99).length;

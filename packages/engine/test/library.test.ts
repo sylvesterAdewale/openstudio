@@ -69,6 +69,21 @@ async function installed(name: string, version: string) {
   );
 }
 
+describe('built-in blocks (C.6)', () => {
+  it('need no Motion, and bring no reduced-motion provider: they do not animate', async () => {
+    await rm(path.join(root, 'node_modules/motion'), { recursive: true });
+    const layout =
+      'import type { ReactNode } from \'react\';\n\nexport default function RootLayout({ children }: { children: ReactNode }) {\n  return (\n    <html lang="en">\n      <body>{children}</body>\n    </html>\n  );\n}\n';
+    await writeFile(path.join(root, 'app/layout.tsx'), layout);
+    project = new Project(root);
+    await project.scan();
+    expect((await add('navbar')).type).toBe('applied');
+    expect(await read('app/layout.tsx')).toBe(layout);
+    expect(await read('components/ui/navbar.tsx')).toContain('export function Navbar(');
+    expect(await read('app/page.tsx')).toContain('<Navbar>');
+  });
+});
+
 describe('reduced motion with the first library component (L.14)', () => {
   it('brings the reduced-motion provider, as its own undo step before the insert', async () => {
     const layout =

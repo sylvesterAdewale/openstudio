@@ -26,6 +26,16 @@ import { LogoCloud } from '@openstudio/ui/components/logo-cloud';
 import { OrbitIcons } from '@openstudio/ui/components/orbit-icons';
 import { SheenButton } from '@openstudio/ui/components/sheen-button';
 import { ZoomImageCard } from '@openstudio/ui/components/zoom-image-card';
+import { ActionButton } from '@openstudio/ui/components/action-button';
+import { ContentCard } from '@openstudio/ui/components/content-card';
+import { Cta } from '@openstudio/ui/components/cta';
+import { Faq } from '@openstudio/ui/components/faq';
+import { Features } from '@openstudio/ui/components/features';
+import { Footer } from '@openstudio/ui/components/footer';
+import { Header } from '@openstudio/ui/components/header';
+import { Navbar } from '@openstudio/ui/components/navbar';
+import { Pricing } from '@openstudio/ui/components/pricing';
+import { Testimonial } from '@openstudio/ui/components/testimonial';
 import type { ReactNode } from 'react';
 
 const heading = 'text-[22px] font-semibold text-zinc-100';
@@ -149,4 +159,101 @@ export const PREVIEWS: Record<string, () => ReactNode> = {
       ))}
     </OrbitIcons>
   ),
+  // Blocks are light: each is drawn on a white page.
+  navbar: () => (
+    <Page>
+      <Navbar>
+        <a href="#">Features</a>
+        <a href="#">Pricing</a>
+      </Navbar>
+    </Page>
+  ),
+  header: () => (
+    <Page>
+      <Header className="py-6" />
+    </Page>
+  ),
+  features: () => (
+    <Page>
+      <Features className="py-6">
+        <article>
+          <h3>Real code</h3>
+          <p>Plain React.</p>
+        </article>
+        <article>
+          <h3>Fast</h3>
+          <p>As you make it.</p>
+        </article>
+        <article>
+          <h3>Yours</h3>
+          <p>Nothing to remove.</p>
+        </article>
+      </Features>
+    </Page>
+  ),
+  pricing: () => (
+    <Page>
+      <Pricing className="py-4">
+        <article>
+          <h3>Starter</h3>
+          <p>$0</p>
+          <a href="#">Choose</a>
+        </article>
+        <article>
+          <h3>Pro</h3>
+          <p>$12</p>
+          <a href="#">Choose</a>
+        </article>
+        <article>
+          <h3>Team</h3>
+          <p>$40</p>
+          <a href="#">Choose</a>
+        </article>
+      </Pricing>
+    </Page>
+  ),
+  faq: () => (
+    <Page>
+      <Faq className="py-4">
+        <details open>
+          <summary>Is it free?</summary>
+          <p>Yes, to start.</p>
+        </details>
+        <details>
+          <summary>Can I cancel?</summary>
+          <p>Any time.</p>
+        </details>
+      </Faq>
+    </Page>
+  ),
+  testimonial: () => (
+    <Page>
+      <Testimonial className="py-6" />
+    </Page>
+  ),
+  cta: () => (
+    <Page>
+      <Cta className="py-8" />
+    </Page>
+  ),
+  footer: () => (
+    <Page>
+      <Footer>
+        <a href="#">Privacy</a>
+        <a href="#">Terms</a>
+      </Footer>
+    </Page>
+  ),
+  'action-button': () => (
+    <div className="flex gap-3">
+      <ActionButton label="Primary" />
+      <ActionButton label="Secondary" variant="secondary" />
+    </div>
+  ),
+  'content-card': () => <ContentCard className="w-3/4" />,
 };
+
+/** A white page behind a light block, inside its dark card. */
+function Page({ children }: { children: ReactNode }) {
+  return <div className="w-full overflow-hidden rounded-lg bg-white text-zinc-900">{children}</div>;
+}

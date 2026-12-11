@@ -792,9 +792,11 @@ export class Project {
     if (!entry) return this.rejected(id, reject('unsupported', `No library component "${op.id}"`));
     const file = this.fileIds.get(op.parent.fileId);
     if (!file) return this.rejected(id, reject('stale-target', 'Unknown file, select again'));
-    // The packages it imports must be installed, or the page would not build (task L.12).
     // Its first animation brings the reduced-motion provider, as a first effect does (L.14).
-    const firstAnimation = ![...this.trees.values()].some((t) => usesMotion(t));
+    // Blocks (C.6) do not animate, so they do not bring it.
+    const firstAnimation =
+      'motion' in entry.packages && ![...this.trees.values()].some((t) => usesMotion(t));
+    // The packages it imports must be installed, or the page would not build (task L.12).
     const missing = missingPackages(this.root, entry.packages);
     if (missing.length > 0) {
       const what = missing

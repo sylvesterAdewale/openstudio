@@ -54,6 +54,7 @@ export function LibraryList({ onPick }: { onPick: () => void }) {
 }
 
 const CATEGORY_LABEL: Record<(typeof LIBRARY_CATEGORIES)[number], string> = {
+  block: 'Blocks',
   text: 'Text',
   section: 'Sections',
   card: 'Cards',
