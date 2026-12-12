@@ -8,7 +8,7 @@ import { Navbar } from "@/components/ui/navbar";
 
 export default function AboutPage() {
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center gap-4 p-6 lg:gap-0 lg:p-0">
+    <main className="flex min-h-screen flex-col items-center justify-center gap-4 p-6 lg:p-0 lg:justify-start lg:gap-2">
       <Navbar>
         <a href="#">Features</a>
         <a href="#">Pricing</a>
