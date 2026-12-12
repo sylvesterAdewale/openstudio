@@ -96,6 +96,71 @@ describe('a component inside itself', () => {
   });
 });
 
+describe('imports left behind', () => {
+  // Found by Raphael 2026-12-12: after deleting every <Hero /> from his page, its import
+  // stayed, and adding the library's Hero was refused as "already imports a different Hero".
+  const withImport = (body: string) =>
+    PAGE.replace(
+      "import Link from 'next/link';",
+      "import Link from 'next/link';\nimport { TextReveal } from '../components/TextReveal';",
+    ).replace('<h1>Hi</h1>', body);
+  const restart = async (page: string) => {
+    await writeFile(path.join(root, 'app/page.tsx'), page);
+    project = new Project(root);
+    await project.scan();
+  };
+  const elementRef = async (jsxPath: number[]): Promise<NodeRef> => {
+    const tree = parseSource('app/page.tsx', await read('app/page.tsx'));
+    const node = findByPath(tree, jsxPath)!;
+    return { fileId: tree.fileId, start: node.range.start, jsxPath, contentHash: tree.contentHash };
+  };
+
+  it('go with the element: deleting a component drops its import once unused', async () => {
+    expect((await add()).type).toBe('applied');
+    expect(await read('app/page.tsx')).toContain('TextReveal');
+    const reply = await project.applyOp('2', {
+      kind: 'remove',
+      target: await elementRef([0, 0, 0]),
+    });
+    expect(reply.type).toBe('applied');
+    expect(await read('app/page.tsx')).not.toContain('TextReveal');
+  });
+
+  it('stay while the component is still used elsewhere in the file', async () => {
+    await restart(withImport('<h1>Hi</h1>\n      <TextReveal />\n      <TextReveal />'));
+    const reply = await project.applyOp('2', {
+      kind: 'remove',
+      target: await elementRef([0, 0, 1]),
+    });
+    expect(reply.type).toBe('applied');
+    const page = await read('app/page.tsx');
+    expect(page).toContain("import { TextReveal } from '../components/TextReveal';");
+    expect(page.match(/<TextReveal \/>/g)).toHaveLength(1);
+  });
+
+  it('are replaced when adding a component of the same name, as one undo step', async () => {
+    const page = withImport('<h1>Hi</h1>');
+    await restart(page);
+    expect((await add()).type).toBe('applied');
+    const after = await read('app/page.tsx');
+    expect(after).not.toContain("'../components/TextReveal'");
+    expect(after).toContain("import { TextReveal } from '../components/ui/text-reveal';");
+    expect(after).toContain('<TextReveal />');
+    expect((await project.undo('3')).type).toBe('applied');
+    expect(await read('app/page.tsx')).toBe(page);
+  });
+
+  it('block nothing, but a component still in use does', async () => {
+    const page = withImport('<TextReveal />');
+    await restart(page);
+    const reply = await add();
+    expect(reply.type === 'rejected' && reply.message).toBe(
+      'This page already uses a different TextReveal, from "../components/TextReveal". Remove it from the page first',
+    );
+    expect(await read('app/page.tsx')).toBe(page);
+  });
+});
+
 describe('built-in blocks (C.6)', () => {
   it('need no Motion, and bring no reduced-motion provider: they do not animate', async () => {
     await rm(path.join(root, 'node_modules/motion'), { recursive: true });
@@ -276,7 +341,10 @@ describe('adding from the library', () => {
     expect((await add('nope')).type).toBe('rejected');
     await writeFile(
       path.join(root, 'app/page.tsx'),
-      PAGE.replace("import Link from 'next/link';", "import { TextReveal } from 'elsewhere';"),
+      PAGE.replace(
+        "import Link from 'next/link';",
+        "import { TextReveal } from 'elsewhere';",
+      ).replace('<h1>Hi</h1>', '<TextReveal />'),
     );
     project = new Project(root);
     await project.scan();

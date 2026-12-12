@@ -54,11 +54,11 @@ const BLOCKS = [
     node: { tag: 'Navbar', children: ['Features', 'Pricing', 'About'].map(link) },
   },
   {
-    id: 'hero',
-    name: 'Hero',
-    export: 'Hero',
+    id: 'default-hero',
+    name: 'Default hero',
+    export: 'DefaultHero',
     description: 'The top of a landing page: a heading, a few words, the next step.',
-    node: { tag: 'Hero' },
+    node: { tag: 'DefaultHero' },
   },
   {
     id: 'features',

@@ -241,6 +241,25 @@ export class Project {
     const scrollOp =
       op.kind === 'setAnimation' && (op.animation?.trigger === 'scroll' || op.trigger === 'scroll');
     if (isRejection(splices)) return this.rejected(id, splices);
+    // Deleting a component takes its import too, once nothing else in the file uses it, so
+    // no import is left behind to clash with the next one of that name (found by Raphael).
+    if (op.kind === 'remove') {
+      const removed =
+        (op.target.contentHash === tree.contentHash
+          ? findByStart(tree, op.target.start)
+          : undefined) ?? findByPath(tree, op.target.jsxPath);
+      const names = new Set<string>();
+      const collect = (n: NextNode) => {
+        if (n.kind === 'component') names.add(n.name.split('.')[0]!);
+        n.children.forEach(collect);
+      };
+      if (removed) collect(removed);
+      if (names.size > 0) {
+        const next = applySplices(tree.code, splices).code;
+        const cleaned = dropUnusedImports(next, names);
+        if (cleaned !== next) splices = diffSplice(tree.code, cleaned);
+      }
+    }
 
     // A stale ref's offset belongs to an older version of the file. Find where its node is
     // in the version the op was computed against, so the re-map below starts from there.
@@ -397,6 +416,63 @@ export class Project {
     this.undoStack.push(effect);
     if (reply?.type !== 'applied') return undefined;
     return `Added reduced-motion support to ${state.layout}: visitors who ask their system for less motion get it. Turn it off in the Animate tab.`;
+  }
+
+  /**
+   * Inserts a component with its import, `name` from `from`. A different `name` the file
+   * imports but no longer uses (left behind when its elements were deleted) is replaced, and
+   * the cleanup and the insert are one undo step. A different `name` still in use is refused.
+   */
+  private async insertImported(
+    id: string,
+    file: string,
+    op: Extract<EditOp, { kind: 'insert' }>,
+    name: string,
+    from: string,
+  ): Promise<Reply> {
+    const page = await this.fresh(file);
+    const taken = page.importMap.get(name);
+    if (!taken || taken.source === from) return this.applyOp(id, op);
+    if (usesName(page.code, name)) {
+      return this.rejected(
+        id,
+        reject(
+          'unsupported',
+          `This page already uses a different ${name}, from "${taken.source}". Remove it from the page first`,
+        ),
+      );
+    }
+    const before = page.code;
+    const cleaned = dropUnusedImports(before, new Set([name]));
+    if (cleaned === before) {
+      return this.rejected(
+        id,
+        reject(
+          'unsupported',
+          `This file already imports a different ${name} from "${taken.source}"`,
+        ),
+      );
+    }
+    const dropped = await this.write(id, file, page.contentHash, diffSplice(before, cleaned), []);
+    if (dropped.type !== 'applied') return dropped;
+    this.undoStack.push({ file, splices: this.lastInverse!, hashBefore: dropped.contentHash });
+    this.redoStack = [];
+    const reply = await this.applyOp(id, op);
+    if (reply.type !== 'applied') {
+      // Put the import back, so a refused add changes nothing.
+      await this.undo(`${id}-restore`);
+      this.redoStack.pop();
+      return reply;
+    }
+    this.undoStack.pop();
+    this.undoStack.pop();
+    const after = (await this.fresh(file)).code;
+    this.undoStack.push({
+      file,
+      splices: diffSplice(after, before),
+      hashBefore: reply.contentHash,
+    });
+    return reply;
   }
 
   /** Writes the MotionProvider component once, next to ScrollEffect, and returns its path. */
@@ -753,35 +829,31 @@ export class Project {
     }
     const page = await this.fresh(file);
     const from = scrollImport(page, entry.file, this.projectUsesAlias());
-    const taken = page.importMap.get(entry.name);
-    if (taken && taken.source !== from) {
-      return this.rejected(
-        id,
-        reject(
-          'unsupported',
-          `This file already imports a different ${entry.name} from "${taken.source}"`,
-        ),
-      );
-    }
     const code = (await this.fresh(entry.file)).code;
     const required = requiredProps(code, entry.export);
     const props = Array.isArray(required)
       ? Object.fromEntries(required.map((p) => [p.name, p.value]))
       : {};
-    return this.applyOp(id, {
-      kind: 'insert',
-      parent: op.parent,
-      index: op.index,
-      node: {
-        tag: entry.name,
-        ...(Object.keys(props).length > 0 ? { props } : {}),
-        import: {
-          name: entry.name,
-          from,
-          ...(entry.export === 'default' ? { default: true } : {}),
+    return this.insertImported(
+      id,
+      file,
+      {
+        kind: 'insert',
+        parent: op.parent,
+        index: op.index,
+        node: {
+          tag: entry.name,
+          ...(Object.keys(props).length > 0 ? { props } : {}),
+          import: {
+            name: entry.name,
+            from,
+            ...(entry.export === 'default' ? { default: true } : {}),
+          },
         },
       },
-    });
+      entry.name,
+      from,
+    );
   }
 
   private async addFromLibrary(
@@ -836,22 +908,18 @@ export class Project {
     const page = await this.fresh(file);
     // A new page has no imports to copy: it follows the rest of the project.
     const from = scrollImport(page, libraryFile, this.projectUsesAlias());
-    const taken = page.importMap.get(entry.export);
-    if (taken && taken.source !== from) {
-      return this.rejected(
-        id,
-        reject(
-          'unsupported',
-          `This file already imports a different ${entry.export} from "${taken.source}"`,
-        ),
-      );
-    }
-    const reply = await this.applyOp(id, {
-      kind: 'insert',
-      parent: op.parent,
-      index: op.index,
-      node: { ...entry.node, import: { name: entry.export, from } },
-    });
+    const reply = await this.insertImported(
+      id,
+      file,
+      {
+        kind: 'insert',
+        parent: op.parent,
+        index: op.index,
+        node: { ...entry.node, import: { name: entry.export, from } },
+      },
+      entry.export,
+      from,
+    );
     if (reply.type === 'applied' && firstAnimation) {
       const added = await this.addProviderWithFirstAnimation();
       if (added) reply.notice = added;
@@ -1345,10 +1413,16 @@ function textOf(code: string, node: NextNode): string | null {
  * import left with none. A name still written anywhere else counts as used: at worst an
  * unused import stays, never a used one goes.
  */
+const IMPORT_RE = /^import\s+(?!type\b)([^;'"]+?)\s+from\s+(['"])([^'"]+)\2;?[ \t]*\r?\n/gm;
+
+/** Whether `name` is written anywhere in the code besides its import declarations. */
+function usesName(code: string, name: string): boolean {
+  return new RegExp(`(?<![\\w$.])${name}(?![\\w$])`).test(code.replace(IMPORT_RE, ''));
+}
+
 function dropUnusedImports(code: string, candidates: ReadonlySet<string>): string {
-  const importRe = /^import\s+(?!type\b)([^;'"]+?)\s+from\s+(['"])([^'"]+)\2;?[ \t]*\r?\n/gm;
-  const body = code.replace(importRe, '');
-  const used = (name: string) => new RegExp(`(?<![\\w$.])${name}(?![\\w$])`).test(body);
+  const importRe = new RegExp(IMPORT_RE.source, IMPORT_RE.flags);
+  const used = (name: string) => usesName(code, name);
   return code.replace(importRe, (whole, clause: string, q: string, source: string) => {
     const ns = clause.match(/^\*\s+as\s+(\w+)$/);
     if (ns) return candidates.has(ns[1]!) && !used(ns[1]!) ? '' : whole;
