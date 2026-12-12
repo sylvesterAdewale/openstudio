@@ -1,0 +1,51 @@
+'use client';
+
+import { motion } from 'motion/react';
+import type { CSSProperties } from 'react';
+
+/** Text with a sheen of light that passes across it, again and again. */
+export function ShinyText({
+  text = 'Now in public alpha',
+  base = '#71717a',
+  shine = '#ffffff',
+  duration = 3,
+  className = 'text-lg font-medium',
+}: {
+  /** The text to show. */
+  text?: string;
+  /**
+   * The text's own colour.
+   * @kind colour
+   */
+  base?: string;
+  /**
+   * The colour of the sheen.
+   * @kind colour
+   */
+  shine?: string;
+  /**
+   * Seconds for one pass of the sheen.
+   * @min 0.5 @max 10 @step 0.1
+   */
+  duration?: number;
+  className?: string;
+}) {
+  return (
+    <span className={className} style={{ '--base': base, '--shine': shine } as CSSProperties}>
+      <motion.span
+        className="inline-block bg-[linear-gradient(110deg,var(--base)_40%,var(--shine)_50%,var(--base)_60%)] bg-[length:200%_100%] bg-clip-text text-transparent"
+        initial={{ backgroundPosition: '200% 50%' }}
+        animate={{ backgroundPosition: '-200% 50%' }}
+        transition={{
+          type: 'tween',
+          duration,
+          ease: 'linear',
+          repeat: Infinity,
+          repeatType: 'loop',
+        }}
+      >
+        {text}
+      </motion.span>
+    </span>
+  );
+}

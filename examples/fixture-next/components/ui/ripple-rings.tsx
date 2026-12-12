@@ -1,0 +1,71 @@
+'use client';
+
+import { motion } from 'motion/react';
+import type { CSSProperties, ReactNode } from 'react';
+
+const RING = 'absolute inset-0 rounded-full border-2 border-[var(--ring)]';
+
+/** Rings that spread out from the middle one after another, like ripples on water. */
+export function RippleRings({
+  children,
+  colour = '#6366f1',
+  className = 'size-64',
+}: {
+  children?: ReactNode;
+  /**
+   * The rings' colour.
+   * @kind colour
+   */
+  colour?: string;
+  className?: string;
+}) {
+  return (
+    <div
+      className={`relative flex items-center justify-center ${className}`}
+      style={{ '--ring': colour } as CSSProperties}
+    >
+      <motion.span
+        aria-hidden="true"
+        className={RING}
+        initial={{ opacity: 0.8, scale: 0.2 }}
+        animate={{ opacity: 0, scale: 1 }}
+        transition={{
+          type: 'tween',
+          duration: 2.4,
+          ease: 'easeOut',
+          repeat: Infinity,
+          repeatType: 'loop',
+        }}
+      />
+      <motion.span
+        aria-hidden="true"
+        className={RING}
+        initial={{ opacity: 0.8, scale: 0.2 }}
+        animate={{ opacity: 0, scale: 1 }}
+        transition={{
+          type: 'tween',
+          duration: 2.4,
+          delay: 0.8,
+          ease: 'easeOut',
+          repeat: Infinity,
+          repeatType: 'loop',
+        }}
+      />
+      <motion.span
+        aria-hidden="true"
+        className={RING}
+        initial={{ opacity: 0.8, scale: 0.2 }}
+        animate={{ opacity: 0, scale: 1 }}
+        transition={{
+          type: 'tween',
+          duration: 2.4,
+          delay: 1.6,
+          ease: 'easeOut',
+          repeat: Infinity,
+          repeatType: 'loop',
+        }}
+      />
+      <div className="relative">{children}</div>
+    </div>
+  );
+}

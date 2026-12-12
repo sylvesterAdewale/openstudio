@@ -1,5 +1,8 @@
 import type { ReactNode } from 'react';
 import './globals.css';
+import { Navbar } from '@/components/ui/navbar';
+import { Pricing } from '@/components/ui/pricing';
+import { Features } from '@/components/ui/features';
 
 export const metadata = { title: 'Fixture' };
 
