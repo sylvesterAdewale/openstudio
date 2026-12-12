@@ -792,6 +792,17 @@ export class Project {
     if (!entry) return this.rejected(id, reject('unsupported', `No library component "${op.id}"`));
     const file = this.fileIds.get(op.parent.fileId);
     if (!file) return this.rejected(id, reject('stale-target', 'Unknown file, select again'));
+    // Clicking a library component on the canvas selects an element in its own file; adding
+    // the component there would put it inside itself, and the page would no longer build.
+    if (path.posix.basename(file) === `${entry.id}.tsx` && /(^|\/)components\/ui\//.test(file)) {
+      return this.rejected(
+        id,
+        reject(
+          'unsupported',
+          `${entry.name} cannot be placed inside itself. Select an element on the page, outside it`,
+        ),
+      );
+    }
     // Its first animation brings the reduced-motion provider, as a first effect does (L.14).
     // Blocks (C.6) do not animate, so they do not bring it.
     const firstAnimation =

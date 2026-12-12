@@ -32,7 +32,7 @@ import { Cta } from '@openstudio/ui/components/cta';
 import { Faq } from '@openstudio/ui/components/faq';
 import { Features } from '@openstudio/ui/components/features';
 import { Footer } from '@openstudio/ui/components/footer';
-import { Header } from '@openstudio/ui/components/header';
+import { Hero } from '@openstudio/ui/components/hero';
 import { Navbar } from '@openstudio/ui/components/navbar';
 import { Pricing } from '@openstudio/ui/components/pricing';
 import { Testimonial } from '@openstudio/ui/components/testimonial';
@@ -168,9 +168,9 @@ export const PREVIEWS: Record<string, () => ReactNode> = {
       </Navbar>
     </Page>
   ),
-  header: () => (
+  hero: () => (
     <Page>
-      <Header className="py-6" />
+      <Hero className="py-6" />
     </Page>
   ),
   features: () => (

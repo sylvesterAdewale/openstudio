@@ -1,7 +1,7 @@
-// OpenStudio UI library: header v1. Yours to edit; OpenStudio never overwrites this file.
+// OpenStudio UI library: hero v1. Yours to edit; OpenStudio never overwrites this file.
 import { cn } from '@/lib/utils';
 
-export type HeaderProps = {
+export type HeroProps = {
   /** A short line above the title. Empty hides it. */
   eyebrow?: string;
   /** The page's main heading. */
@@ -20,7 +20,7 @@ export type HeaderProps = {
 };
 
 /** The top of a landing page: a heading, a few words, and the next step. */
-export function Header({
+export function Hero({
   eyebrow = 'Now in public alpha',
   title = 'Build pages people remember',
   subtitle = 'Design and animate on your real app. Every change is plain code in your repo.',
@@ -29,7 +29,7 @@ export function Header({
   secondaryLabel = 'Learn more',
   secondaryHref = '#',
   className,
-}: HeaderProps) {
+}: HeroProps) {
   return (
     <section
       className={cn(

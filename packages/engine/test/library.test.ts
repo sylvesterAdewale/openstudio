@@ -69,6 +69,33 @@ async function installed(name: string, version: string) {
   );
 }
 
+describe('a component inside itself', () => {
+  it('is refused: adding a library component inside its own file', async () => {
+    // Found by Raphael 2026-12-12: clicking a block on the canvas selects an element in its
+    // own file, and adding the same block there made the file import itself.
+    await add();
+    const file = 'components/ui/text-reveal.tsx';
+    const before = await read(file);
+    const tree = parseSource(file, before);
+    const inside = findByPath(tree, [0, 0])!;
+    const reply = await project.applyOp('2', {
+      kind: 'addFromLibrary',
+      parent: {
+        fileId: tree.fileId,
+        start: inside.range.start,
+        jsxPath: inside.jsxPath,
+        contentHash: tree.contentHash,
+      },
+      index: 0,
+      id: 'text-reveal',
+    });
+    expect(reply.type === 'rejected' && reply.message).toBe(
+      'Text reveal cannot be placed inside itself. Select an element on the page, outside it',
+    );
+    expect(await read(file)).toBe(before);
+  });
+});
+
 describe('built-in blocks (C.6)', () => {
   it('need no Motion, and bring no reduced-motion provider: they do not animate', async () => {
     await rm(path.join(root, 'node_modules/motion'), { recursive: true });
