@@ -6,6 +6,7 @@ import { Header } from '@/components/ui/header';
 import { Pricing } from '@/components/ui/pricing';
 import { Features } from '@/components/ui/features';
 import { Faq } from '@/components/ui/faq';
+import { Footer } from '@/components/ui/footer';
 
 const features = [
   { title: 'Real code', body: 'Plain React, Tailwind and Motion.' },
@@ -22,10 +23,17 @@ export default function Page() {
         <a href="#">About</a>
       </Navbar>
       <Features>
-        <article className="lg:p-4 lg:rounded-lg lg:bg-gray-50">
+        <motion.article
+          className="lg:p-4 lg:rounded-lg lg:bg-gray-50"
+          whileHover={{
+            y: -4,
+            boxShadow: '0 12px 24px rgba(0, 0, 0, 0.12)',
+            transition: { type: 'spring', duration: 0.3, bounce: 0 },
+          }}
+        >
           <h3>Real code</h3>
           <p>Plain React and Tailwind, in your repo.</p>
-        </article>
+        </motion.article>
         <article className="lg:p-4 lg:rounded-lg lg:bg-gray-50">
           <h3>Real code</h3>
           <p>Plain React and Tailwind, in your repo.</p>
@@ -49,6 +57,11 @@ export default function Page() {
           <p>Every line, in your own repo.</p>
         </details>
       </Faq>
+      <Footer>
+        <a href="#">Privacy</a>
+        <a href="#">Terms</a>
+        <a href="#">Contact</a>
+      </Footer>
     </main>
   );
 }
