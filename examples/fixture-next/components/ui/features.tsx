@@ -1,6 +1,7 @@
 // OpenStudio UI library: features v1. Yours to edit; OpenStudio never overwrites this file.
 import type { ReactNode } from 'react';
 import { cn } from '@/lib/utils';
+import { BlurText } from '@/components/ui/blur-text';
 
 export type FeaturesProps = {
   /** The features: each an <article> with a heading and a few words. */
@@ -26,7 +27,7 @@ export function Features({
       )}
     >
       <div className="flex flex-col gap-2">
-        <h2 className="text-3xl font-semibold tracking-tight">{title}</h2>
+        <BlurText />
         <p className="text-zinc-600">{subtitle}</p>
       </div>
       <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-3 [&>article]:flex [&>article]:flex-col [&>article]:gap-2 [&_h3]:font-semibold [&_p]:text-zinc-600">
