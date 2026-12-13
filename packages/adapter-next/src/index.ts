@@ -47,4 +47,5 @@ export {
   type InstanceSite,
 } from './instances.js';
 export { resolveDom, resolveStaticInstance, type DomSource } from './resolve-dom.js';
-export { commitSplices, resolveWritable, type Committed } from './write.js';
+export { commitSplices, renameWithRetry, resolveWritable, type Committed } from './write.js';
+export { configSnippet, LOADER, newConfig, patchConfig } from './config.js';
