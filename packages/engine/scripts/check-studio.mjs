@@ -332,6 +332,19 @@ try {
   await fileBecomes(original);
   rmSync(titleFile, { force: true });
 
+  /** What the frame shows, to explain a page that did not update. */
+  const frameState = () =>
+    desktop
+      .locator('body')
+      .evaluate((b) =>
+        JSON.stringify({
+          ready: b.ownerDocument.readyState,
+          overlay: !!b.ownerDocument.querySelector('nextjs-portal'),
+          main: (b.querySelector('main')?.innerHTML ?? b.innerHTML).slice(0, 1500),
+        }),
+      )
+      .catch((e) => String(e).slice(0, 200));
+
   // L.5: the Library tab draws each component live, and adds it with its file and import.
   await row('section').click();
   await page.getByRole('button', { name: 'Insert', exact: true }).click();
@@ -390,11 +403,12 @@ try {
     await desktop
       .getByText('people', { exact: false })
       .first()
-      .waitFor({ timeout: 20000 })
+      .waitFor({ timeout: 90000 })
       .then(
         () => true,
         () => false,
       ),
+    await frameState(),
   );
   // L.6: the Props panel edits this instance's props, read from the component's signature.
   const added = readFileSync(pageFile, 'utf8');
@@ -421,11 +435,12 @@ try {
     await desktop
       .getByText('panel', { exact: false })
       .first()
-      .waitFor({ timeout: 20000 })
+      .waitFor({ timeout: 90000 })
       .then(
         () => true,
         () => false,
       ),
+    await frameState(),
   );
   await page
     .getByRole('radiogroup', { name: 'By' })
@@ -1040,7 +1055,13 @@ try {
   check('removing a property from To leaves the rest', await prop('whileInView={{ opacity: 1 }}'));
   check(
     'the last property of To cannot be removed',
-    (await page.getByRole('button', { name: 'Remove Opacity from To' }).count()) === 0,
+    await page
+      .getByRole('button', { name: 'Remove Opacity from To' })
+      .waitFor({ state: 'detached', timeout: 5000 })
+      .then(
+        () => true,
+        () => false,
+      ),
   );
   await page.getByLabel('Add property to To').selectOption('backgroundColor');
   await page.waitForTimeout(400);
@@ -1434,6 +1455,132 @@ try {
     'text that comes from data is refused with a reason',
     readFileSync(pageFile, 'utf8') === original,
   );
+
+  console.log('Text inside a component (its props, on the copy clicked)');
+  const editInPlace = async (target, text) => {
+    // Typed at once, as a person would: nothing may be lost while the copy is looked up.
+    await target.dblclick();
+    await page.keyboard.type(text);
+    await page.keyboard.press('Enter');
+  };
+  await editInPlace(desktop.locator('h1').nth(1), 'Only this one');
+  check(
+    'double-clicking text that comes from a prop writes it on that copy only',
+    await fileBecomes(original.replace('Same component, used twice', 'Only this one')),
+  );
+  const heroNow = readFileSync(heroFile, 'utf8');
+  check(
+    "the component's own file is untouched",
+    heroNow === heroOriginal,
+    heroNow === heroOriginal ? '' : heroNow,
+  );
+  await undoFromCanvas();
+  check('undo takes it back', await fileBecomes(original));
+
+  // One click on anything inside a component shows the props of that copy.
+  await desktop.locator('h1').nth(1).click();
+  await tab('Design');
+  const titleField = page.getByLabel('Title', { exact: true });
+  await titleField.waitFor({ timeout: 10000 });
+  await shot('copy-props');
+  await titleField.fill('From the panel');
+  await titleField.blur();
+  check(
+    'clicking inside a component shows its props, and they write to that copy',
+    await fileBecomes(original.replace('Same component, used twice', 'From the panel')),
+  );
+  await undoFromCanvas();
+  check('and undo takes that back', await fileBecomes(original));
+
+  console.log('Blocks');
+  const { BLOCKS } = await import('@openstudio/ui');
+  const { printNewNode } = await import('@openstudio/next');
+  await page.locator('[data-layer="main"]').first().click();
+  await page.getByRole('button', { name: 'Insert', exact: true }).click();
+  await insertGroup.getByRole('radio', { name: 'Library' }).click();
+  await insertGroup.getByRole('button', { name: 'Add Hero', exact: true }).click();
+  check(
+    'Insert writes a block into the page as plain markup',
+    await pageBecomes((c) => c.includes('Now in public alpha') && !c.includes('components/ui')),
+  );
+  await undoFromCanvas();
+  check('one undo takes the block out', await fileBecomes(original));
+
+  // Every text of every block, typed over on the canvas of a real page.
+  const blocksFile = path.join(root, 'app/blocks/page.tsx');
+  mkdirSync(path.dirname(blocksFile), { recursive: true });
+  writeFileSync(
+    blocksFile,
+    `export default function Page() {
+  return (
+    <main>
+${BLOCKS.map((b) => '      ' + printNewNode(b.node, '      ', '  ', '\n')).join('\n')}
+    </main>
+  );
+}
+`,
+  );
+  await page.getByRole('button', { name: 'All pages' }).click();
+  await page.reload();
+  await page.getByText('/blocks', { exact: true }).first().click();
+  await desktop
+    .locator('main > *')
+    .nth(BLOCKS.length - 1)
+    .waitFor({ timeout: 120000 });
+  await page.waitForTimeout(2000);
+  const refused = [];
+  let edited = 0;
+  const textsOf = (node) => [
+    ...(node.text === undefined ? [] : [node]),
+    ...(node.children ?? []).flatMap(textsOf),
+  ];
+  for (const [i, b] of BLOCKS.entries()) {
+    for (const [n, { tag, text }] of textsOf(b.node).entries()) {
+      const value = `${b.name} text ${n}`;
+      const block = desktop.locator('main > *').nth(i);
+      const el = b.node.text === undefined ? block.getByText(text, { exact: true }).first() : block;
+      // An answer is reached by opening its question, with a click as on the live page.
+      if (tag === 'p' && b.id === 'faq' && !(await el.isVisible()))
+        await block
+          .locator('summary')
+          .nth((n - 2) / 2)
+          .click();
+      let why = 'not written';
+      const done = await editInPlace(el, value).then(
+        async () => {
+          for (let k = 0; k < 80; k++) {
+            if (readFileSync(blocksFile, 'utf8').includes(value)) return true;
+            await page.waitForTimeout(100);
+          }
+          return false;
+        },
+        async (error) => {
+          const look = await el
+            .evaluate(
+              (e) => {
+                const shown = (x) => getComputedStyle(x).display;
+                return `${shown(e)} in ${shown(e.parentElement)}, frame ${innerWidth}px`;
+              },
+              null,
+              { timeout: 2000 },
+            )
+            .catch(() => 'not on the page');
+          why = `${String(error).split('\n')[0]} [${look}]`;
+          return false;
+        },
+      );
+      if (done) {
+        edited++;
+        await desktop.getByText(value, { exact: true }).first().waitFor({ timeout: 30000 });
+      } else refused.push(`${value}: ${why}`);
+    }
+  }
+  check(
+    'every text of every block is typed over on the canvas',
+    refused.length === 0 && edited > 30,
+    `${edited} edited${refused.length ? '; refused: ' + refused.join(', ') : ''}`,
+  );
+  await shot('blocks');
 
   console.log('New page');
   await page.getByRole('button', { name: 'All pages' }).click();

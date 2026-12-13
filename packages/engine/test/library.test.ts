@@ -162,8 +162,8 @@ describe('imports left behind', () => {
 });
 
 describe('built-in blocks (C.6)', () => {
-  it('need no Motion, and bring no reduced-motion provider: they do not animate', async () => {
-    await rm(path.join(root, 'node_modules/motion'), { recursive: true });
+  it('are written into the page itself: no file, no import, nothing to install', async () => {
+    await rm(path.join(root, 'node_modules'), { recursive: true });
     const layout =
       'import type { ReactNode } from \'react\';\n\nexport default function RootLayout({ children }: { children: ReactNode }) {\n  return (\n    <html lang="en">\n      <body>{children}</body>\n    </html>\n  );\n}\n';
     await writeFile(path.join(root, 'app/layout.tsx'), layout);
@@ -171,8 +171,14 @@ describe('built-in blocks (C.6)', () => {
     await project.scan();
     expect((await add('navbar')).type).toBe('applied');
     expect(await read('app/layout.tsx')).toBe(layout);
-    expect(await read('components/ui/navbar.tsx')).toContain('export function Navbar(');
-    expect(await read('app/page.tsx')).toContain('<Navbar>');
+    const page = await read('app/page.tsx');
+    expect(page).toContain('<nav');
+    expect(page).toMatch(/>\s*Acme\s*<\/a>/);
+    expect(page).not.toContain('Navbar');
+    expect(existsSync(path.join(root, 'components'))).toBe(false);
+    expect(existsSync(path.join(root, 'lib'))).toBe(false);
+    expect((await project.undo('2')).type).toBe('applied');
+    expect(await read('app/page.tsx')).toBe(PAGE);
   });
 });
 

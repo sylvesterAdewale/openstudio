@@ -33,6 +33,12 @@ export const LibraryEntrySchema = z.object({
    */
   node: NewNodeSchema,
   /**
+   * A built-in block: `node` is ordinary markup written straight into the page (decided
+   * 2026-12-13). It has no file, no import and no packages; `export` is only the name
+   * "Make component" would suit it with.
+   */
+  inline: z.boolean().optional(),
+  /**
    * Shared files the engine writes before the component: `scroll-effect` is
    * components/openstudio/ScrollEffect.tsx, `cn` is lib/utils.ts with the `cn()` helper.
    */

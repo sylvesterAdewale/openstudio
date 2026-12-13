@@ -34,12 +34,14 @@ writeFileSync(path.join(root, 'components/openstudio/ScrollEffect.tsx'), SCROLL_
 writeFileSync(path.join(root, 'components/openstudio/motion-provider.tsx'), MOTION_PROVIDER_SOURCE);
 mkdirSync(path.join(root, 'lib'), { recursive: true });
 writeFileSync(path.join(root, 'lib/utils.ts'), utilsSource());
-for (const entry of LIBRARY) {
+// Blocks are markup in the page itself: they have no file and no import.
+const COMPONENTS = LIBRARY.filter((e) => !e.inline);
+for (const entry of COMPONENTS) {
   writeFileSync(path.join(root, `components/ui/${entry.id}.tsx`), componentSource(entry.id));
 }
-const imports = LIBRARY.map((e) => `import { ${e.export} } from '@/components/ui/${e.id}';`).join(
-  '\n',
-);
+const imports = COMPONENTS.map(
+  (e) => `import { ${e.export} } from '@/components/ui/${e.id}';`,
+).join('\n');
 const sections = LIBRARY.map((e) => {
   const jsx = printNewNode(e.node, '        ', '  ', '\n');
   return `      <section data-library="${e.id}" className="flex min-h-[90vh] items-center justify-center p-12 text-4xl">\n${jsx}\n      </section>`;

@@ -4,6 +4,7 @@ import {
   type LibraryEntry,
   type NewNode,
 } from '@openstudio/core';
+import { BLOCKS } from './blocks.js';
 
 /**
  * The OpenStudio UI library (Phase 2.5). Each component is a plain source file in
@@ -17,130 +18,9 @@ const items = (tag: string, classes: string[], texts: string[]): NewNode[] =>
   texts.map((text) => ({ tag, classes, text }));
 const CARD = ['rounded-xl', 'border', 'border-zinc-200', 'p-6'];
 
-/** Built-in blocks (task C.6): page parts with no animation of their own. */
-const link = (text: string): NewNode => ({ tag: 'a', props: { href: '#' }, text });
-const plan = (name: string, price: string, points: string[]): NewNode => ({
-  tag: 'article',
-  children: [
-    { tag: 'h3', text: name },
-    { tag: 'p', text: price },
-    { tag: 'ul', children: points.map((text) => ({ tag: 'li', text })) },
-    { tag: 'a', props: { href: '#' }, text: 'Choose ' + name },
-  ],
-});
-const question = (q: string, a: string): NewNode => ({
-  tag: 'details',
-  children: [
-    { tag: 'summary', text: q },
-    { tag: 'p', text: a },
-  ],
-});
-const feature = (title: string, body: string): NewNode => ({
-  tag: 'article',
-  children: [
-    { tag: 'h3', text: title },
-    { tag: 'p', text: body },
-  ],
-});
-/** Blocks are Server Components with no Motion: they need only cn()'s packages. */
-const BLOCK_PACKAGES = { clsx: '2.0.0', 'tailwind-merge': '2.0.0' };
+export { BLOCKS } from './blocks.js';
 
-const BLOCKS = [
-  {
-    id: 'navbar',
-    name: 'Navbar',
-    export: 'Navbar',
-    description: 'The bar at the top: the site name, its links, and one button.',
-    node: { tag: 'Navbar', children: ['Features', 'Pricing', 'About'].map(link) },
-  },
-  {
-    id: 'default-hero',
-    name: 'Default hero',
-    export: 'DefaultHero',
-    description: 'The top of a landing page: a heading, a few words, the next step.',
-    node: { tag: 'DefaultHero' },
-  },
-  {
-    id: 'features',
-    name: 'Features',
-    export: 'Features',
-    description: 'What the product does, in a grid of short tiles.',
-    node: {
-      tag: 'Features',
-      children: [
-        feature('Real code', 'Plain React and Tailwind, in your repo.'),
-        feature('Fast', 'Changes show as you make them.'),
-        feature('Yours', 'Nothing to uninstall later.'),
-      ],
-    },
-  },
-  {
-    id: 'pricing',
-    name: 'Pricing',
-    export: 'Pricing',
-    description: 'Plans side by side, each edited on the canvas.',
-    node: {
-      tag: 'Pricing',
-      children: [
-        plan('Starter', '$0', ['One project', 'Community support']),
-        plan('Pro', '$12', ['Unlimited projects', 'Email support']),
-        plan('Team', '$40', ['Everything in Pro', 'Shared library']),
-      ],
-    },
-  },
-  {
-    id: 'faq',
-    name: 'FAQ',
-    export: 'Faq',
-    description: 'Questions that open to show their answers.',
-    node: {
-      tag: 'Faq',
-      children: [
-        question('Is it free?', 'Yes, to start. Pay when you need more.'),
-        question('Can I cancel?', 'Any time, from your settings.'),
-        question('Do I own my code?', 'Every line, in your own repo.'),
-      ],
-    },
-  },
-  {
-    id: 'testimonial',
-    name: 'Testimonial',
-    export: 'Testimonial',
-    description: 'One customer, in their own words.',
-    node: { tag: 'Testimonial' },
-  },
-  {
-    id: 'cta',
-    name: 'Call to action',
-    export: 'Cta',
-    description: 'A closing line, a sentence, and one button.',
-    node: { tag: 'Cta' },
-  },
-  {
-    id: 'footer',
-    name: 'Footer',
-    export: 'Footer',
-    description: 'The foot of the page: the site name, links and small print.',
-    node: { tag: 'Footer', children: ['Privacy', 'Terms', 'Contact'].map(link) },
-  },
-  {
-    id: 'action-button',
-    name: 'Action button',
-    export: 'ActionButton',
-    description: 'A button, or a link that looks like one: three looks, three sizes.',
-    node: { tag: 'ActionButton' },
-  },
-  {
-    id: 'content-card',
-    name: 'Content card',
-    export: 'ContentCard',
-    description: 'A titled box with a few words, and anything else inside.',
-    node: { tag: 'ContentCard' },
-  },
-].map((block) => ({ ...block, category: 'block' as const, packages: BLOCK_PACKAGES }));
-
-export const LIBRARY: readonly LibraryEntry[] = [
-  ...BLOCKS,
+const COMPONENTS: readonly LibraryEntry[] = [
   {
     id: 'text-reveal',
     name: 'Text reveal',
@@ -443,18 +323,31 @@ export const LIBRARY: readonly LibraryEntry[] = [
       ),
     },
   },
-].map((entry: { requires?: readonly string[]; packages?: Record<string, string> }) =>
-  // Every component runs on Motion, from the oldest version OpenStudio supports; blocks,
-  // which have no animation, say what they need instead.
+].map((entry: { requires?: readonly string[] }) =>
+  // Every component runs on Motion, from the oldest version OpenStudio supports.
   LibraryEntrySchema.parse({
     version: 1,
     ...entry,
     // Every component merges its classes with cn() from lib/utils (clsx + tailwind-merge).
     requires: ['cn', ...(entry.requires ?? [])],
-    packages: entry.packages ?? {
+    packages: {
       motion: MOTION_MIN_VERSION,
       clsx: '2.0.0',
       'tailwind-merge': '2.0.0',
     },
   }),
 );
+
+/** Everything in the Insert menu's Library tab: the blocks, then the animated components. */
+export const LIBRARY: readonly LibraryEntry[] = [
+  ...BLOCKS.map((block) =>
+    LibraryEntrySchema.parse({
+      ...block,
+      category: 'block',
+      inline: true,
+      packages: {},
+      version: 1,
+    }),
+  ),
+  ...COMPONENTS,
+];

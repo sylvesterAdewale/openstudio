@@ -2,6 +2,7 @@
 @import '@fontsource-variable/jetbrains-mono';
 /* Library components are drawn live in the Insert menu's thumbnails (task L.5). */
 @source '../../ui/components';
+@source '../../ui/src/blocks.ts';
 
 /*
  * Editor design tokens, taken from the design mockup (decided 2026-11-21): dark-only,

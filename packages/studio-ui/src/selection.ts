@@ -1,7 +1,39 @@
 import type { OutlineFile, OutlineNode } from '@openstudio/engine';
 
 /** A selected node. `file` + `jsxPath` survive edits; `id` does not, so both are kept. */
-export type Selection = { id: string; file: string; jsxPath: number[] };
+export type Selection = {
+  id: string;
+  file: string;
+  jsxPath: number[];
+  /**
+   * The component instance that rendered it, when it was clicked on the canvas inside one:
+   * the page's `<Hero />` for the hero's heading. Its props are edited from here.
+   */
+  owner?: InstanceRef;
+};
+
+/** A component instance in source, followed across edits by its place and its name. */
+export type InstanceRef = { id: string; file: string; jsxPath: number[]; name: string };
+
+/** The same instance in newer outlines, or nothing once something else is in its place. */
+export function followInstance(
+  ref: InstanceRef,
+  files: readonly OutlineFile[],
+): InstanceRef | undefined {
+  const node = locateByPath(files, ref.file, ref.jsxPath);
+  if (node?.name !== ref.name || node.jsxPath.length !== ref.jsxPath.length) return undefined;
+  return { ...ref, id: node.id };
+}
+
+/** Carries the owner of `from` over to the same selection in newer outlines. */
+export function withOwner(
+  selection: Selection,
+  from: Selection,
+  files: readonly OutlineFile[],
+): Selection {
+  const owner = from.owner && followInstance(from.owner, files);
+  return owner ? { ...selection, owner } : selection;
+}
 
 export type Located = { node: OutlineNode; file: OutlineFile; parent: OutlineNode | null };
 
@@ -52,5 +84,7 @@ export function locateByPath(files: readonly OutlineFile[], file: string, jsxPat
 export function reselect(selection: Selection, files: readonly OutlineFile[]): Selection {
   const node =
     locate(files, selection.id)?.node ?? locateByPath(files, selection.file, selection.jsxPath);
-  return node ? { id: node.id, file: selection.file, jsxPath: node.jsxPath } : selection;
+  return node
+    ? withOwner({ id: node.id, file: selection.file, jsxPath: node.jsxPath }, selection, files)
+    : selection;
 }

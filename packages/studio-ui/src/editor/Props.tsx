@@ -2,7 +2,7 @@ import type { InstanceProp, InstanceProps } from '@openstudio/core';
 import { RotateCcw } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../engine.js';
-import { useStudio } from '../store.js';
+import { useStudio, type InstanceRef } from '../store.js';
 import { IconButton, NumberField, ReadOnlyField, Row, Section, Segmented } from '../ui.js';
 
 /**
@@ -11,7 +11,16 @@ import { IconButton, NumberField, ReadOnlyField, Row, Section, Segmented } from 
  * instance (`each={0.2}`); reset removes it, so the component's default applies again. A prop
  * written as code (`text={title}`) is shown, not edited.
  */
-export function PropsSection({ id, version }: { id: string; version: string }) {
+export function PropsSection({
+  id,
+  version,
+  owner,
+}: {
+  id: string;
+  version: string;
+  /** Set when an element inside the component is selected, not the instance itself. */
+  owner?: InstanceRef;
+}) {
   const [data, setData] = useState<InstanceProps | null>(null);
   useEffect(() => {
     let live = true;
@@ -25,10 +34,10 @@ export function PropsSection({ id, version }: { id: string; version: string }) {
   }, [id, version]);
   if (!data || data.props.length === 0) return null;
   return (
-    <Section title="Props">
+    <Section title={owner ? `${owner.name} · this copy` : 'Props'}>
       <div className="flex flex-col gap-1.5">
         {data.props.map((prop) => (
-          <PropControl key={prop.spec.name} prop={prop} />
+          <PropControl key={prop.spec.name} prop={prop} {...(owner ? { owner } : {})} />
         ))}
         <p className="truncate text-fg-3" title={data.file}>
           From {data.file}
@@ -41,16 +50,16 @@ export function PropsSection({ id, version }: { id: string; version: string }) {
 /** Numbers and text are written once typing pauses, so one change is one undo step. */
 const SETTLE_MS = 400;
 
-function PropControl({ prop }: { prop: InstanceProp }) {
+function PropControl({ prop, owner }: { prop: InstanceProp; owner?: InstanceRef }) {
   const run = useStudio((s) => s.run);
   const { spec } = prop;
   const shown = prop.set ? prop.value : spec.default;
   const write = (value: string | number | boolean) =>
-    void run({ kind: 'setProp', name: spec.name, value });
+    void run({ kind: 'setProp', name: spec.name, value }, owner);
   const reset = prop.set && !prop.computed && (
     <IconButton
       label={`Reset ${spec.label}`}
-      onClick={() => void run({ kind: 'removeProp', name: spec.name })}
+      onClick={() => void run({ kind: 'removeProp', name: spec.name }, owner)}
     >
       <RotateCcw size={11} />
     </IconButton>

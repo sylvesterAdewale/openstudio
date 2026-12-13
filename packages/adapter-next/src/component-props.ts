@@ -234,6 +234,18 @@ function specOf(
 }
 
 /**
+ * The prop an element's whole text comes from: `title` for `<h1>{title}</h1>`. The text is
+ * then edited where the component is used, not here. Nothing for text mixed with anything
+ * else, or for a name that is not a prop of the component (a `.map()` parameter).
+ */
+export function textPropOf(tree: NextSourceTree, node: NextNode): string | undefined {
+  const slot = node.slots[0];
+  if (node.kind !== 'host' || node.slots.length !== 1 || slot?.kind !== 'expression') return;
+  const name = tree.code.slice(slot.range.start + 1, slot.range.end - 1).trim();
+  return tree.components[node.jsxPath[0]!]?.propNames.get(name);
+}
+
+/**
  * What an instance passes for one prop: nothing (the default applies), a literal the studio
  * can show and rewrite, or code it cannot (`computed`), which includes a prop a later spread
  * may override.

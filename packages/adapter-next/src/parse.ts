@@ -52,6 +52,11 @@ export type NextComponent = {
    * (task L.3). A name declared again inside the component is left out.
    */
   propDefaults: Map<string, unknown>;
+  /**
+   * Every prop destructured in the signature, by the name it has inside the component
+   * (`{ title: heading }` is `heading` -> `title`). Names declared again are left out too.
+   */
+  propNames: Map<string, string>;
 };
 
 export type NextSourceTree = Omit<SourceTree, 'components'> & {
@@ -169,7 +174,7 @@ export function parseSource(relativePath: string, code: string): NextSourceTree 
       if (roots.length > 0) {
         const own = 'id' in node && node.id ? node.id.name : undefined;
         const key = 'key' in node && node.key.type === 'Identifier' ? node.key.name : undefined;
-        addComponent(own ?? hint ?? key ?? 'default', range(node), roots, propDefaults(node));
+        addComponent(own ?? hint ?? key ?? 'default', range(node), roots, signatureProps(node));
       }
       return;
     }
@@ -184,13 +189,14 @@ export function parseSource(relativePath: string, code: string): NextSourceTree 
     name: string,
     componentRange: Range,
     roots: (t.JSXElement | t.JSXFragment)[],
-    props: Map<string, unknown> = new Map(),
+    props: SignatureProps = { defaults: new Map(), names: new Map() },
   ) => {
     const index = tree.components.length;
     tree.components.push({
       name,
       range: componentRange,
-      propDefaults: props,
+      propDefaults: props.defaults,
+      propNames: props.names,
       roots: roots.map((root, i) =>
         buildNode(root, [index, i], { structure: false, reason: 'root' }, code),
       ),
@@ -203,17 +209,25 @@ export function parseSource(relativePath: string, code: string): NextSourceTree 
   return tree;
 }
 
-/** `function X({ a = 1, b = 'x' })`: the destructured props with literal defaults. */
-function propDefaults(fn: AnyNode): Map<string, unknown> {
-  const out = new Map<string, unknown>();
+type SignatureProps = { defaults: Map<string, unknown>; names: Map<string, string> };
+
+/** `function X({ a = 1, b })`: the destructured props, and the literal defaults among them. */
+function signatureProps(fn: AnyNode): SignatureProps {
+  const defaults = new Map<string, unknown>();
+  const names = new Map<string, string>();
+  const out = { defaults, names };
   if (!('params' in fn) || !Array.isArray(fn.params)) return out;
   const first = fn.params[0] as AnyNode | undefined;
   if (first?.type !== 'ObjectPattern') return out;
   for (const prop of first.properties) {
     if (prop.type !== 'ObjectProperty' || prop.computed) continue;
+    const local = prop.value.type === 'AssignmentPattern' ? prop.value.left : prop.value;
+    if (local.type === 'Identifier' && prop.key.type === 'Identifier') {
+      names.set(local.name, prop.key.name);
+    }
     if (prop.value.type !== 'AssignmentPattern' || prop.value.left.type !== 'Identifier') continue;
     try {
-      out.set(prop.value.left.name, literal(prop.value.right));
+      defaults.set(prop.value.left.name, literal(prop.value.right));
     } catch {
       // A computed default is not a value the studio can show.
     }
@@ -239,7 +253,10 @@ function propDefaults(fn: AnyNode): Map<string, unknown> {
     for (const child of childNodes(node)) walk(child);
   };
   if ('body' in fn && fn.body) walk(fn.body as AnyNode);
-  for (const name of seen) out.delete(name);
+  for (const name of seen) {
+    defaults.delete(name);
+    names.delete(name);
+  }
   return out;
 }
 

@@ -2,6 +2,7 @@ import { BUILT_IN_PRESETS } from '@openstudio/core';
 import { useEffect, useRef, useState } from 'react';
 import { frameToScreen, zoomAt, type Box, type Point } from '../canvas/coords.js';
 import { computeDrop, draggableAt, type Drop, type DropMemory } from '../canvas/drag.js';
+import { ownerOf, showsPropOnce } from '../canvas/owner.js';
 import { ensureMotion } from '../canvas/preview.js';
 import { locate, useStudio, type Breakpoint } from '../store.js';
 import { cx } from '../ui.js';
@@ -252,7 +253,20 @@ export function Canvas() {
     };
     doc.addEventListener('pointerup', finish(true), true);
     doc.addEventListener('pointerleave', finish(false));
-    // Double-click edits plain text in place, in the page itself.
+    /** Finds the component instance on the page that rendered a selected element. */
+    const findOwner = async (el: Element, id: string) => {
+      const owner = await ownerOf(el);
+      if (owner) useStudio.getState().setOwner(id, owner.ref);
+      return owner;
+    };
+    const selectElement = async (target: EventTarget | null) => {
+      const id = idOf(target);
+      await useStudio.getState().select(id);
+      if (!id || useStudio.getState().selection?.id !== id) return;
+      await findOwner((target as Element).closest('[data-os]')!, id);
+    };
+
+    // Double-click edits text in place, in the page itself.
     let editing: HTMLElement | null = null;
     const startEditing = async (target: EventTarget | null) => {
       const el = (target as Element | null)?.closest?.('[data-os]') as HTMLElement | null;
@@ -261,11 +275,42 @@ export function Canvas() {
       const state = useStudio.getState();
       await state.select(id);
       const node = locate(useStudio.getState().files, id)?.node;
+      const owner = findOwner(el, id);
+      let write = async (text: string) => useStudio.getState().editText(id, text);
       if (!node?.editability.text) {
-        return state.say(
-          'Only plain text can be edited here. Edit this element in your code editor',
-        );
+        // Inside a component the text comes from a prop: it is edited on the copy clicked,
+        // `<Hero title="…" />`, and the component's file stays as it is.
+        const target = owner.then((found) => {
+          if (!found) {
+            state.say(
+              "Only plain text can be edited here. This text comes from data or code in the page's file",
+            );
+            return undefined;
+          }
+          const { ref, props } = found;
+          const prop = props.props.find((p) => p.spec.name === node?.textProp);
+          if (prop?.computed) {
+            state.say(`${prop.spec.label} is set by code where ${ref.name} is used`);
+            return undefined;
+          }
+          if (prop?.spec.kind !== 'text' || !showsPropOnce(el, prop.spec.name)) {
+            // Drawn in pieces or from several props: its fields are in the inspector.
+            useStudio.getState().setInspectorTab('design');
+            state.say(`Edit this text in the Design tab, under ${ref.name}`);
+            return undefined;
+          }
+          return { ref, name: prop.spec.name };
+        });
+        if (!node?.textProp || !showsPropOnce(el, node.textProp)) return;
+        // Typing starts at once, as with plain text; if the copy cannot be found after all,
+        // the edit is put back and the reason shown.
+        void target.then((found) => found ?? finish(false));
+        write = async (value) => {
+          const to = await target;
+          if (to) await useStudio.getState().run({ kind: 'setProp', name: to.name, value }, to.ref);
+        };
       }
+      if (editing || !el.isConnected) return;
       const original = el.textContent ?? '';
       const finish = (commit: boolean) => {
         if (editing !== el) return;
@@ -274,7 +319,7 @@ export function Canvas() {
         const text = (el.textContent ?? '').trim();
         // Put the page back as React rendered it; the real change arrives through HMR.
         el.textContent = original;
-        if (commit && text !== original.trim()) void useStudio.getState().editText(id, text);
+        if (commit && text !== original.trim()) void write(text);
       };
       editing = el;
       el.setAttribute('contenteditable', 'plaintext-only');
@@ -288,6 +333,10 @@ export function Canvas() {
           finish(true);
         } else if (e.key === 'Escape') {
           finish(false);
+        } else if (e.key === ' ' && el.closest('button, summary')) {
+          // In a button the space bar presses it, and no space is typed.
+          e.preventDefault();
+          doc.execCommand('insertText', false, ' ');
         }
       });
     };
@@ -297,7 +346,14 @@ export function Canvas() {
         type,
         (e) => {
           // While text is being edited, clicks inside it place the caret as usual.
-          if (editing && editing.contains(e.target as Node)) return;
+          if (editing && editing.contains(e.target as Node)) {
+            // The caret comes from the press; the click itself must not reach the app.
+            if (type === 'click' || type === 'submit') {
+              e.preventDefault();
+              e.stopPropagation();
+            }
+            return;
+          }
           e.preventDefault();
           e.stopPropagation();
           if (type === 'dblclick') return void startEditing(e.target);
@@ -309,7 +365,10 @@ export function Canvas() {
           }
           const state = useStudio.getState();
           state.setBreakpoint(frame.id);
-          void state.select(idOf(e.target));
+          // A question in an FAQ still opens, or its answer could never be reached.
+          const details = (e.target as Element).closest?.('summary')?.closest('details');
+          if (details) details.open = !details.open;
+          void selectElement(e.target);
         },
         true,
       );

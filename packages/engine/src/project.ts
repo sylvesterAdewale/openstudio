@@ -51,6 +51,7 @@ import {
   fileIdFor,
   findByPath,
   findByStart,
+  textPropOf,
   findParent,
   hashContent,
   parseSource,
@@ -95,6 +96,8 @@ export type OutlineNode = {
   perUse: Record<string, string>;
   /** Its own literal text, shortened, for labels in Layers. `null` when it has none. */
   text: string | null;
+  /** The component's prop its whole text comes from (`<h1>{title}</h1>`), if any. */
+  textProp?: string;
   children: OutlineNode[];
 };
 export type OutlineFile = {
@@ -864,6 +867,15 @@ export class Project {
     if (!entry) return this.rejected(id, reject('unsupported', `No library component "${op.id}"`));
     const file = this.fileIds.get(op.parent.fileId);
     if (!file) return this.rejected(id, reject('stale-target', 'Unknown file, select again'));
+    // A block is ordinary markup: an insert like any other.
+    if (entry.inline) {
+      return this.applyOp(id, {
+        kind: 'insert',
+        parent: op.parent,
+        index: op.index,
+        node: entry.node,
+      });
+    }
     // Clicking a library component on the canvas selects an element in its own file; adding
     // the component there would put it inside itself, and the page would no longer build.
     if (path.posix.basename(file) === `${entry.id}.tsx` && /(^|\/)components\/ui\//.test(file)) {
@@ -876,7 +888,6 @@ export class Project {
       );
     }
     // Its first animation brings the reduced-motion provider, as a first effect does (L.14).
-    // Blocks (C.6) do not animate, so they do not bring it.
     const firstAnimation =
       'motion' in entry.packages && ![...this.trees.values()].some((t) => usesMotion(t));
     // The packages it imports must be installed, or the page would not build (task L.12).
@@ -1162,6 +1173,10 @@ export class Project {
 
   private async outlineOf(file: string): Promise<OutlineFile> {
     const tree = await this.fresh(file);
+    const textProp = (node: NextNode) => {
+      const name = textPropOf(tree, node);
+      return name ? { textProp: name } : {};
+    };
     const toOutline = (node: NextNode, motion = readAnimations(tree, node)): OutlineNode => ({
       id: `${tree.fileId}:${node.range.start}`,
       name: node.name,
@@ -1174,6 +1189,7 @@ export class Project {
       inStagger: motion.inStagger ?? false,
       perUse: motion.perUse ?? {},
       text: textOf(tree.code, node),
+      ...textProp(node),
       classes: node.classSegments
         ? node.classSegments.flatMap((r) =>
             tree.code.slice(r.start, r.end).split(/\s+/).filter(Boolean),

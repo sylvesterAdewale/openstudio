@@ -99,6 +99,11 @@ function NodeInspector({ found, stableKey }: { found: Located; stableKey: string
   const run = useStudio((s) => s.run);
   const tab = useStudio((s) => s.inspectorTab);
   const { editability } = node;
+  // Clicked inside a component: the copy of it on this page, whose props are edited here.
+  const owner = useStudio((s) => s.selection?.owner);
+  const ownerFile = useStudio((s) =>
+    owner ? s.files.find((f) => f.file === owner.file) : undefined,
+  );
 
   if (tab === 'animate') {
     return node.animationLocked ? (
@@ -124,6 +129,10 @@ function NodeInspector({ found, stableKey }: { found: Located; stableKey: string
 
   return (
     <>
+      {owner && ownerFile && node.kind !== 'component' && (
+        <PropsSection id={owner.id} version={ownerFile.contentHash} owner={owner} />
+      )}
+
       {editability.reason && (
         <div className="mx-3.5 mb-1 flex gap-2 rounded-control bg-warn/[0.07] px-3 py-2.5 text-fg-2">
           <Lock size={12} className="mt-0.5 shrink-0 text-warn" />

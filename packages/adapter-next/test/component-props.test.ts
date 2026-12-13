@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeProps, requiredProps } from '../src/index.js';
+import { allNodes, describeProps, parseSource, requiredProps, textPropOf } from '../src/index.js';
 
 describe("describeProps: a component's editable props, from its signature", () => {
   it('reads kinds, defaults, doc text and tags from an inline type', () => {
@@ -74,6 +74,38 @@ export function Box({ children, className, onOpen, at = Date.now() }: {
       [],
     );
     expect(describeProps('export function A() { return null; }', 'B')).toEqual([]);
+  });
+});
+
+describe('textPropOf: the prop an element takes its whole text from', () => {
+  const props = (code: string) => {
+    const tree = parseSource('components/X.tsx', code);
+    return [...allNodes(tree)].map((n) => [n.name, textPropOf(tree, n)]);
+  };
+
+  it('finds the prop, with or without a default, also inside a condition or renamed', () => {
+    expect(
+      props(`export function X({ title, note = 'Hi', body: text }: P) {
+  return <section><h1>{title}</h1>{note && <p>
+    {note}
+  </p>}<b>{text}</b></section>;
+}`),
+    ).toEqual([
+      ['section', undefined],
+      ['h1', 'title'],
+      ['p', 'note'],
+      ['b', 'body'],
+    ]);
+  });
+
+  it('leaves out mixed text, code, names that are not props, and names declared again', () => {
+    expect(
+      props(`const brand = 'Acme';
+export function X({ title, label, items }: P) {
+  return <ul><li>{title}!</li><li>{title.trim()}</li><li>{brand}</li>
+    {items.map((label) => <i>{label}</i>)}</ul>;
+}`).map(([, prop]) => prop),
+    ).toEqual([undefined, undefined, undefined, undefined, undefined]);
   });
 });
 

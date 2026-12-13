@@ -18,8 +18,17 @@ import type { View } from './canvas/coords.js';
 import { holdState, moveHold, releaseHold, replay } from './canvas/preview.js';
 import { scrollTest } from './canvas/scrollTest.js';
 import { api, connect, hasToken, type Connection } from './engine.js';
-import { locate, locateByPath, reselect, type Located, type Selection } from './selection.js';
-export { locate, reselect, type Located, type Selection } from './selection.js';
+import {
+  followInstance,
+  locate,
+  locateByPath,
+  reselect,
+  withOwner,
+  type InstanceRef,
+  type Located,
+  type Selection,
+} from './selection.js';
+export { locate, reselect, type InstanceRef, type Located, type Selection } from './selection.js';
 
 export type Breakpoint = 'desktop' | 'tablet' | 'phone';
 export type InspectorTab = 'design' | 'animate' | 'code';
@@ -94,7 +103,10 @@ type StudioState = {
   setInspectorTab(tab: InspectorTab): void;
   setBreakpoint(bp: Breakpoint): void;
   setView(view: View): void;
-  run(op: NodeOp): Promise<void>;
+  /** Runs an op on the selection, or on `on`: the instance whose props are being edited. */
+  run(op: NodeOp, on?: InstanceRef): Promise<void>;
+  /** Records the instance that rendered the selected element, if `id` is still selected. */
+  setOwner(id: string, owner: InstanceRef): void;
   /** Moves a node to `index` among the other children of `parentId`. */
   move(targetId: string, parentId: string, index: number): Promise<void>;
   /** Sets the text of the element with this ID (inline editing on the canvas). */
@@ -293,7 +305,10 @@ export const useStudio = create<StudioState>((set, get) => {
       const node =
         (preferId ? locate(next, preferId)?.node : undefined) ??
         locateByPath(next, selection.file, selection.jsxPath);
-      if (node) nextSelection = { id: node.id, file: selection.file, jsxPath: node.jsxPath };
+      if (node) {
+        const same = { id: node.id, file: selection.file, jsxPath: node.jsxPath };
+        nextSelection = withOwner(same, selection, next);
+      }
     }
     // A hold follows its element when the element's ID changes with the file.
     const held = get().held;
@@ -416,14 +431,21 @@ export const useStudio = create<StudioState>((set, get) => {
     setBreakpoint: (breakpoint) => set({ breakpoint }),
     setView: (view) => set({ view }),
 
-    run: async (nodeOp) => {
+    setOwner: (id, owner) => {
+      const { selection } = get();
+      if (selection?.id === id) set({ selection: { ...selection, owner } });
+    },
+
+    run: async (nodeOp, on) => {
       const { selection, files } = get();
-      const found = selection && locate(files, selection.id);
-      if (!selection || !found || !connection) return;
+      // The file may have changed since the instance was found: use where it is now.
+      const at = on ? followInstance(on, files) : selection;
+      const found = at && locate(files, at.id);
+      if (!at || !found || !connection) return;
       const target: NodeRef = {
         fileId: found.file.fileId,
-        start: Number(selection.id.split(':')[1]),
-        jsxPath: selection.jsxPath,
+        start: Number(at.id.split(':')[1]),
+        jsxPath: at.jsxPath,
         contentHash: found.file.contentHash,
       };
       const op: EditOp =
@@ -442,7 +464,8 @@ export const useStudio = create<StudioState>((set, get) => {
               : nodeOp.kind === 'wrap'
                 ? { kind: 'wrap', targets: [target], with: nodeOp.with }
                 : { ...nodeOp, target };
-      await settle(await connection.send({ type: 'op', op }), target);
+      // An edit to the instance leaves the element inside it selected.
+      await settle(await connection.send({ type: 'op', op }), on ? undefined : target);
     },
 
     editText: async (id, text) => {

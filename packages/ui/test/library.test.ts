@@ -1,7 +1,14 @@
 import { applySplices, isRejection } from '@openstudio/core';
-import { allNodes, applyOp, describeProps, parseSource, readAnimations } from '@openstudio/next';
+import {
+  allNodes,
+  applyOp,
+  describeProps,
+  parseSource,
+  readAnimations,
+  printNewNode,
+} from '@openstudio/next';
 import { describe, expect, it } from 'vitest';
-import { LIBRARY } from '../src/index.js';
+import { BLOCKS, LIBRARY } from '../src/index.js';
 import { componentSource } from '../src/source.js';
 
 /**
@@ -9,17 +16,14 @@ import { componentSource } from '../src/source.js';
  * parses, imports nothing from OpenStudio, and every animated element in it reads back as
  * effects the studio can edit, never as custom code.
  */
-describe.each(LIBRARY.map((e) => [e.id, e] as const))('%s', (id, entry) => {
+const COMPONENTS = LIBRARY.filter((e) => !e.inline);
+describe.each(COMPONENTS.map((e) => [e.id, e] as const))('%s', (id, entry) => {
   const source = componentSource(id);
   const tree = parseSource(`components/ui/${id}.tsx`, source);
 
-  // Blocks (task C.6) have no animation: Server Components, with no Motion in them.
-  const block = entry.category === 'block';
-
   it('parses, imports nothing from OpenStudio, and is a client file when it animates', () => {
     expect(tree.syntaxError).toBeUndefined();
-    expect(tree.isClient).toBe(!block);
-    if (block) expect(source).not.toMatch(/from 'motion/);
+    expect(tree.isClient).toBe(true);
     expect(source).not.toMatch(/@openstudio\//);
     expect(tree.exportMap.get(entry.export)).toBe(entry.export);
   });
@@ -42,7 +46,7 @@ describe.each(LIBRARY.map((e) => [e.id, e] as const))('%s', (id, entry) => {
     const animated = [...allNodes(tree)].filter(
       (n) => n.name.startsWith('motion.') || readAnimations(tree, n).effects.length > 0,
     );
-    expect(animated.length > 0).toBe(!block);
+    expect(animated.length).toBeGreaterThan(0);
     for (const node of animated) {
       const read = readAnimations(tree, node);
       expect(read.custom, `<${node.name}> at ${JSON.stringify(node.jsxPath)}`).toBe(false);
@@ -76,6 +80,40 @@ describe.each(LIBRARY.map((e) => [e.id, e] as const))('%s', (id, entry) => {
 
   it('inserts the component it describes', () => {
     expect(entry.node.tag).toBe(entry.export);
+  });
+});
+
+// Found by Raphael 2026-12-13: a block's text could not be edited on the canvas. Blocks are
+// now markup in the page, where every element must be editable.
+describe.each(BLOCKS.map((b) => [b.id, b] as const))('block %s', (_, block) => {
+  const code = `export default function Page() {
+  return (
+    <main>
+      ${printNewNode(block.node, '      ', '  ', '\n')}
+    </main>
+  );
+}
+`;
+  const tree = parseSource('app/page.tsx', code);
+  const nodes = [...allNodes(tree)].filter((n) => n.name !== 'main');
+
+  it('is plain markup: no component, no import, every element movable and stylable', () => {
+    expect(tree.syntaxError).toBeUndefined();
+    expect(nodes.length).toBeGreaterThan(0);
+    for (const n of nodes) {
+      expect(n.kind, n.name).toBe('host');
+      expect(n.editability, n.name).toMatchObject({ structure: true, classes: true });
+    }
+  });
+
+  it('has all its text in elements of their own, so each is typed over on the canvas', () => {
+    for (const n of nodes) {
+      if (n.slots.some((s) => s.kind === 'text')) expect(n.editability.text, n.name).toBe(true);
+    }
+  });
+
+  it('never styles an element from its parent, where the Design tab would not show it', () => {
+    expect(code).not.toContain('[&');
   });
 });
 
