@@ -708,13 +708,28 @@ try {
   );
   await page.waitForTimeout(500);
   const cards = desktop.locator('article[data-os]');
-  const firstCard = await cards.nth(0).boundingBox();
-  const lockedLines = await dragOnCanvas(
-    // Top padding, centred: the corner itself is rounded off and belongs to the grid.
-    { x: firstCard.x + firstCard.width / 2, y: firstCard.y + 3 },
-    centre(await cards.nth(2).boundingBox()),
-  );
-  await page.getByText('List items come from data').waitFor({ timeout: 5000 });
+  // The undo also sends the studio a new outline. Until it arrives the card cannot be
+  // looked up, and the drag is refused with a general message instead of this one.
+  let lockedLines = 0;
+  for (let attempt = 1; ; attempt++) {
+    const firstCard = await cards.nth(0).boundingBox();
+    lockedLines = await dragOnCanvas(
+      // Top padding, centred: the corner itself is rounded off and belongs to the grid.
+      { x: firstCard.x + firstCard.width / 2, y: firstCard.y + 3 },
+      centre(await cards.nth(2).boundingBox()),
+    );
+    const told = await page
+      .getByText('List items come from data')
+      .waitFor({ timeout: 5000 })
+      .then(
+        () => true,
+        () => false,
+      );
+    if (told) break;
+    const notice = (await page.locator('[role=status]').allTextContents()).join(' / ');
+    console.log(`  info drag ${attempt} of a list item said "${notice}"`);
+    if (attempt === 3) throw new Error('A list item was never refused as coming from data');
+  }
   check(
     'a list item refuses to drag and says why',
     lockedLines === 0 && readFileSync(pageFile, 'utf8') === original,
@@ -1257,7 +1272,19 @@ try {
       /<motion\.article\s+key=\{feature\.title\}[\s\S]*?variants=\{\{\s*hidden: \{ opacity: 0 \}/,
     )) && (readFileSync(pageFile, 'utf8').match(/<motion\.article/g) ?? []).length === 1,
   );
-  await page.waitForTimeout(1500); // let hot reload bring the new code into the frames
+  // Replay once hot reload has brought the stagger into the frame: the cards then start
+  // hidden or have finished, with an opacity of Motion's on each.
+  await page.waitForFunction(
+    () => {
+      const cards = document
+        .querySelector('iframe[data-frame]')
+        ?.contentDocument?.querySelectorAll('main > section.grid > article');
+      return cards?.length === 3 && [...cards].every((c) => c.style.opacity !== '');
+    },
+    null,
+    { timeout: 30000 },
+  );
+  await page.waitForTimeout(1500); // let the entrance itself finish
   await page.getByRole('button', { name: 'Replay In view effect' }).click();
   check(
     'replay plays the stagger on the cards, not the grid',
@@ -1527,7 +1554,18 @@ ${BLOCKS.map((b) => '      ' + printNewNode(b.node, '      ', '  ', '\n')).join(
     .locator('main > *')
     .nth(BLOCKS.length - 1)
     .waitFor({ timeout: 120000 });
-  await page.waitForTimeout(2000);
+  // Next.js sometimes misses the classes of a page created within a moment of another save
+  // (the undo above), and `hidden md:flex` then hides the navbar's links. Seen with plain
+  // `next dev`, 4 of 24 pages (2026-12-13): editing or reloading that page does not help,
+  // saving a file it already watches does.
+  const links = desktop.locator('main > header nav a').nth(1);
+  for (let i = 0; i < 5; i++) {
+    await page.waitForTimeout(2000);
+    if (await links.isVisible()) break;
+    console.log('  info Next.js missed the new page’s classes; saving another file');
+    writeFileSync(pageFile, `${readFileSync(pageFile, 'utf8')}\n`);
+  }
+  writeFileSync(pageFile, original);
   const refused = [];
   let edited = 0;
   const textsOf = (node) => [
