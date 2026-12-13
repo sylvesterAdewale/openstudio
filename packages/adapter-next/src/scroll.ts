@@ -89,7 +89,7 @@ export function scrollImport(
   scrollFile: string,
   projectUsesAlias = false,
 ): string {
-  const bare = scrollFile.replace(/\.tsx?$/, '');
+  const bare = scrollFile.replace(/\.[jt]sx?$/, '');
   const sources = [...tree.importMap.values()].map((i) => i.source);
   const local = sources.filter((s) => s.startsWith('@/') || s.startsWith('.'));
   if (local.some((s) => s.startsWith('@/')) || (local.length === 0 && projectUsesAlias)) {

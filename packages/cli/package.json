@@ -15,8 +15,11 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@clack/prompts": "^1.9.0",
+    "@openstudio/core": "workspace:*",
     "@openstudio/engine": "workspace:*",
-    "@openstudio/studio-ui": "workspace:*"
+    "@openstudio/studio-ui": "workspace:*",
+    "diff": "^9.0.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.6"

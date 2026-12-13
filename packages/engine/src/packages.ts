@@ -14,7 +14,7 @@ export type Missing = { name: string; need: string; have?: string };
  * of the project folder or a folder above it. Not through Node's resolver, which also
  * looks in NODE_PATH (pnpm sets it for the processes it runs) where the bundler does not.
  */
-function installedVersion(root: string, name: string): string | undefined {
+export function installedVersion(root: string, name: string): string | undefined {
   for (let dir = path.resolve(root); ; dir = path.dirname(dir)) {
     const manifest = path.join(dir, 'node_modules', name, 'package.json');
     if (existsSync(manifest)) {
@@ -40,21 +40,58 @@ export function atLeast(a: string, b: string): boolean {
   return true;
 }
 
+/**
+ * Whether the project asks for a package itself, in its package.json or in one above it (a
+ * monorepo's). Installed is not enough: npm also puts other packages' dependencies in the top
+ * node_modules, and those go away when the package that brought them does.
+ */
+function declared(root: string, name: string): boolean {
+  let manifests = 0;
+  for (let dir = path.resolve(root); ; dir = path.dirname(dir)) {
+    try {
+      const manifest = JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8')) as Record<
+        string,
+        Record<string, string> | undefined
+      >;
+      manifests++;
+      const groups = ['dependencies', 'devDependencies', 'optionalDependencies'];
+      if (groups.some((group) => manifest[group]?.[name] !== undefined)) return true;
+    } catch {
+      // No readable package.json in this folder.
+    }
+    if (existsSync(path.join(dir, '.git')) || path.dirname(dir) === dir) return manifests === 0;
+  }
+}
+
 export function missingPackages(root: string, packages: Record<string, string>): Missing[] {
   return Object.entries(packages).flatMap(([name, need]) => {
     const have = installedVersion(root, name);
-    if (have && atLeast(have, need)) return [];
-    return [{ name, need, ...(have ? { have } : {}) }];
+    const own = declared(root, name);
+    if (have && own && atLeast(have, need)) return [];
+    return [{ name, need, ...(have && own ? { have } : {}) }];
   });
 }
 
-/** The install command in the project's own package manager, from its lockfile. */
-export function installCommand(root: string, names: string[]): string {
+const LOCKFILES = [
+  ['pnpm-lock.yaml', 'pnpm add'],
+  ['yarn.lock', 'yarn add'],
+  ['bun.lockb', 'bun add'],
+  ['bun.lock', 'bun add'],
+  ['package-lock.json', 'npm install'],
+] as const;
+
+/**
+ * The install command in the project's own package manager, from its lockfile. An app inside
+ * a monorepo has its lockfile in a folder above, so the nearest one counts.
+ */
+export function installCommand(root: string, names: string[], dev = false): string {
   const list = names.join(' ');
-  if (existsSync(path.join(root, 'pnpm-lock.yaml'))) return `pnpm add ${list}`;
-  if (existsSync(path.join(root, 'yarn.lock'))) return `yarn add ${list}`;
-  if (existsSync(path.join(root, 'bun.lockb')) || existsSync(path.join(root, 'bun.lock'))) {
-    return `bun add ${list}`;
+  for (let dir = path.resolve(root); ; dir = path.dirname(dir)) {
+    const found = LOCKFILES.find(([file]) => existsSync(path.join(dir, file)));
+    if (found) return `${found[1]}${dev ? ' -D' : ''} ${list}`;
+    // A repository's top folder is as far as a project goes.
+    if (existsSync(path.join(dir, '.git')) || path.dirname(dir) === dir) {
+      return `npm install${dev ? ' -D' : ''} ${list}`;
+    }
   }
-  return `npm install ${list}`;
 }

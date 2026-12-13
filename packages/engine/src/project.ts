@@ -483,6 +483,9 @@ export class Project {
     const base = this.files().some((f) => f.startsWith('src/app/')) ? 'src/' : '';
     const file = `${base}${PROVIDER_FILE}`;
     if (this.trees.has(file)) return file;
+    // `openstudio init` writes it as .jsx in a JavaScript project.
+    const plain = file.replace(/\.tsx$/, '.jsx');
+    if (this.trees.has(plain)) return plain;
     const full = resolveWritable(this.root, file);
     if (typeof full !== 'string') return full;
     try {

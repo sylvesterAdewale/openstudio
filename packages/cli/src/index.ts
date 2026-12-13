@@ -4,14 +4,20 @@ import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { startEngine } from '@openstudio/engine';
+import { init } from './init.js';
 
 const HELP = `openstudio <command>
 
   dev [--port 4400] [--no-open] [--root <dir>]
                                   Start the app's dev server and the studio
-  init                            Add OpenStudio to an existing app   (not built yet)
+  init [--yes] [--root <dir>]     Add OpenStudio to an existing Next.js app
   add <plugin>                    Install a plugin                    (not built yet)
 `;
+
+function rootOf(args: string[]): string {
+  const at = args.indexOf('--root');
+  return path.resolve(at === -1 ? '.' : (args[at + 1] ?? '.'));
+}
 
 async function dev(args: string[]): Promise<void> {
   const portFlag = args.indexOf('--port');
@@ -19,8 +25,7 @@ async function dev(args: string[]): Promise<void> {
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error('--port needs a number between 1 and 65535');
   }
-  const rootFlag = args.indexOf('--root');
-  const root = path.resolve(rootFlag === -1 ? '.' : (args[rootFlag + 1] ?? '.'));
+  const root = rootOf(args);
   if (!existsSync(path.join(root, 'package.json'))) {
     throw new Error(`No package.json in ${root}. Run this from your project folder.`);
   }
@@ -65,7 +70,9 @@ function openBrowser(url: string): void {
 const [command, ...rest] = process.argv.slice(2);
 try {
   if (command === 'dev') await dev(rest);
-  else if (command === 'init' || command === 'add') {
+  else if (command === 'init') {
+    process.exitCode = await init(rootOf(rest), rest.includes('--yes') || rest.includes('-y'));
+  } else if (command === 'add') {
     console.error(`"openstudio ${command}" is not built yet.`);
     process.exit(1);
   } else {

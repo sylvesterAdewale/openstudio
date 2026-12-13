@@ -15,3 +15,9 @@ export function MotionProvider({ children }: { children: ReactNode }) {
   return <MotionConfig reducedMotion="user">{children}</MotionConfig>;
 }
 `;
+
+/** The same file for a project in plain JavaScript, written by `openstudio init`. */
+export const MOTION_PROVIDER_SOURCE_JS = MOTION_PROVIDER_SOURCE.replace(
+  "import type { ReactNode } from 'react';\n",
+  '',
+).replace(': { children: ReactNode }', '');
