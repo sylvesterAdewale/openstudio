@@ -10,6 +10,7 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { gitCommit, gitStatus } from './git.js';
 import { freePort, proxyRequest, proxyUpgrade, type Target } from './proxy.js';
 import { isSourceFile, Project } from './project.js';
+import { formatNew } from './style.js';
 
 const HOST = '127.0.0.1';
 const BASE = '/__openstudio';
@@ -57,6 +58,8 @@ export async function startEngine(options: EngineOptions): Promise<Engine> {
   const token = randomBytes(24).toString('base64url');
   const project = new Project(root);
   await project.scan();
+  // Loads the project's formatter and its plugins now, so the first edit does not wait for them.
+  void formatNew(root, 'app/page.tsx', 'export {};\n');
 
   const appPort = await freePort(HOST);
   const target: Target = { host: HOST, port: appPort };

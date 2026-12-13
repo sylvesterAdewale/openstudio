@@ -70,8 +70,8 @@ describe('reduced motion', () => {
       type: 'applied',
       notice: expect.stringContaining('app/layout.tsx'),
     });
-    expect(await read('app/layout.tsx')).toContain(
-      '<body><MotionProvider>{children}</MotionProvider></body>',
+    expect(await read('app/layout.tsx')).toMatch(
+      /<body>\n +<MotionProvider>\{children\}<\/MotionProvider>\n +<\/body>/,
     );
     expect(await read('components/openstudio/motion-provider.tsx')).toContain(
       'reducedMotion="user"',

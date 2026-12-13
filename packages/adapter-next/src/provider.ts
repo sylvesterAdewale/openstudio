@@ -43,15 +43,8 @@ export function usesMotion(tree: NextSourceTree): boolean {
   );
 }
 
-/**
- * Wraps the layout's `{children}` in MotionProvider and imports it. With a `printWidth`, a
- * line that would get longer than that is broken the way Prettier breaks it.
- */
-export function addProvider(
-  tree: NextSourceTree,
-  providerFile: string,
-  printWidth = Infinity,
-): Splice[] | Rejection {
+/** Wraps the layout's `{children}` in MotionProvider and imports it. */
+export function addProvider(tree: NextSourceTree, providerFile: string): Splice[] | Rejection {
   if (findProvider(tree)) return [];
   const slot = childrenSlot(tree);
   if (!slot) {
@@ -71,18 +64,7 @@ export function addProvider(
   const from = scrollImport(tree, providerFile);
   const line = `import { ${PROVIDER_COMPONENT} } from ${quote}${from}${quote}${semi}`;
   const pos = tree.importInsertPos;
-  let wrapped = `<${PROVIDER_COMPONENT}>${code.slice(slot.start, slot.end)}</${PROVIDER_COMPONENT}>`;
-  const lineStart = code.lastIndexOf('\n', slot.start - 1) + 1;
-  const lineEnd = /\r?\n|$/.exec(code.slice(slot.end))!.index + slot.end;
-  const before = code.slice(lineStart, slot.start);
-  const after = code.slice(slot.end, lineEnd);
-  const length = before.length + wrapped.length + after.length;
-  // `<body …>{children}</body>` on one line: the only case where a break changes no spacing.
-  const tag = /^([ \t]*)<(\w+)(?:\s.*)?>$/.exec(before);
-  if (length > printWidth && tag && after === `</${tag[2]}>`) {
-    const indent = tag[1]!;
-    wrapped = `${eol}${indent}${indent.includes('\t') ? '\t' : '  '}${wrapped}${eol}${indent}`;
-  }
+  const wrapped = `<${PROVIDER_COMPONENT}>${code.slice(slot.start, slot.end)}</${PROVIDER_COMPONENT}>`;
   return [
     {
       start: pos,

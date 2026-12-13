@@ -102,7 +102,9 @@ describe('planInit: what it changes', () => {
       ['app/layout.tsx', false],
       ['components/openstudio/motion-provider.tsx', true],
     ]);
-    expect(changes[1]!.after).toContain('<body><MotionProvider>{children}</MotionProvider></body>');
+    expect(changes[1]!.after).toMatch(
+      /<body>\n +<MotionProvider>\{children\}<\/MotionProvider>\n +<\/body>/,
+    );
     expect(install).toEqual(['npm install motion', 'npm install -D openstudio @openstudio/next']);
     expect(notes).toEqual([]);
     // Planning only looks.

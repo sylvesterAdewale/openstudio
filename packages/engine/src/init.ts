@@ -2,7 +2,6 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, readdirSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { Options } from 'prettier';
 import {
   applySplices,
   isRejection,
@@ -22,6 +21,7 @@ import {
   resolveWritable,
 } from '@openstudio/next';
 import { atLeast, installCommand, installedVersion, missingPackages } from './packages.js';
+import { formatNew, keepClean } from './style.js';
 import { MOTION_PROVIDER_SOURCE, MOTION_PROVIDER_SOURCE_JS } from './provider-file.js';
 
 /**
@@ -143,14 +143,25 @@ async function configChange(
     return {
       path: fresh.file,
       before: null,
-      after: await format(root, fresh.file, fresh.code, ''),
+      after: await formatNew(root, fresh.file, fresh.code, await layoutCode(root)),
     };
   }
   const before = await readFile(path.join(root, file), 'utf8');
-  const splices = await patchConfig(file, before, (source) => format(root, file, source, before));
+  const splices = await patchConfig(file, before, (source) =>
+    formatNew(root, file, source, before),
+  );
   if (isRejection(splices)) return { ...splices, snippet: configSnippet(file) };
   if (splices.length === 0) return undefined;
-  return { path: file, before, after: applySplices(before, splices).code };
+  const after = await keepClean(root, file, before, applySplices(before, splices).code);
+  return { path: file, before, after };
+}
+
+/** The root layout's code, to copy the project's style from; empty when there is none. */
+async function layoutCode(root: string): Promise<string> {
+  for (const file of ['app/layout.tsx', 'app/layout.jsx', 'src/app/layout.tsx']) {
+    if (existsSync(path.join(root, file))) return readFile(path.join(root, file), 'utf8');
+  }
+  return '';
 }
 
 async function layoutChanges(
@@ -163,43 +174,22 @@ async function layoutChanges(
   const tree = parseSource(layout, before);
   if (tree.syntaxError) return reject('would-not-parse', `${layout} has a syntax error`);
   const providerFile = `${base}${typescript ? PROVIDER_FILE : PROVIDER_FILE.replace(/\.tsx$/, '.jsx')}`;
-  const { printWidth } = await styleOf(root, layout, before);
-  const splices = addProvider(tree, providerFile, printWidth ?? 80);
+  const splices = addProvider(tree, providerFile);
   if (isRejection(splices)) return splices;
   if (splices.length === 0) return [];
+  const after = applySplices(before, splices).code;
   const changes: FileChange[] = [
-    { path: layout, before, after: applySplices(before, splices).code },
+    { path: layout, before, after: await keepClean(root, layout, before, after) },
   ];
   if (!existsSync(path.join(root, providerFile))) {
     const source = typescript ? MOTION_PROVIDER_SOURCE : MOTION_PROVIDER_SOURCE_JS;
-    changes.push({ path: providerFile, before: null, after: source });
+    changes.push({
+      path: providerFile,
+      before: null,
+      after: await formatNew(root, providerFile, source, before),
+    });
   }
   return changes;
-}
-
-/** The project's Prettier options; without any, the quotes the file already uses. */
-async function styleOf(root: string, file: string, code: string): Promise<Options> {
-  try {
-    const prettier = await import('prettier');
-    const config = await prettier.resolveConfig(path.join(root, file));
-    if (config) return config;
-  } catch {
-    // An unreadable config is the project's to fix; the defaults still give working code.
-  }
-  return { singleQuote: (/['"]/.exec(code.replace(/\/\*[^]*?\*\//g, ''))?.[0] ?? "'") === "'" };
-}
-
-/** New code in the project's own style. Unformatted code still works, so errors are ignored. */
-async function format(root: string, file: string, source: string, around: string) {
-  try {
-    const prettier = await import('prettier');
-    const config = await styleOf(root, file, around);
-    // The project's own plugins (sorting classes or imports) have nothing to do here.
-    const filepath = path.join(root, file);
-    return await prettier.format(source, { ...config, plugins: [], filepath });
-  } catch {
-    return source;
-  }
 }
 
 /**

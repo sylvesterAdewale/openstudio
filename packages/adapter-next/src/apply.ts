@@ -442,7 +442,13 @@ function placeChild(
     return [{ start: before.start, end: before.start, text: print(indent) + eol + indent }];
   }
   const last = siblings[siblings.length - 1]!;
-  if (!startsLine(code, last.start)) {
+  // After text such as `Clicked {count} times`, a new line is only free of meaning when the
+  // text has its lines to itself; inside `<p>text</p>` the new element stays on the line.
+  const ownLines =
+    !!parent.innerRange &&
+    lineStart(code, last.start) > parent.innerRange.start &&
+    lineEndAfter(code, last.end) !== -1;
+  if (!startsLine(code, last.start) && !ownLines) {
     return [{ start: last.end, end: last.end, text: print(parentIndent) }];
   }
   const indent = indentAt(code, last.start);

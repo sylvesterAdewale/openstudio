@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { diffSplice, tidy, tidyMany } from './format.js';
+import { formatNew, keepClean } from './style.js';
 import { installCommand, missingPackages } from './packages.js';
 import { MOTION_PROVIDER_SOURCE } from './provider-file.js';
 import { SCROLL_EFFECT_SOURCE } from './scroll-file.js';
@@ -33,6 +34,7 @@ import { LIBRARY } from '@openstudio/ui';
 import { componentSource, utilsSource } from '@openstudio/ui/source';
 import {
   addPresetSplice,
+  allNodes,
   addProvider,
   findProvider,
   PROVIDER_FILE,
@@ -490,8 +492,9 @@ export class Project {
     if (typeof full !== 'string') return full;
     try {
       await mkdir(path.dirname(full), { recursive: true });
-      await writeFile(full, MOTION_PROVIDER_SOURCE, { flag: 'wx' });
-      this.ownWrites.set(file, hashContent(MOTION_PROVIDER_SOURCE));
+      const source = await formatNew(this.root, file, MOTION_PROVIDER_SOURCE, this.sample());
+      await writeFile(full, source, { flag: 'wx' });
+      this.ownWrites.set(file, hashContent(source));
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
     }
@@ -619,7 +622,7 @@ export class Project {
     this.redoStack = [];
     // Select where the new effect lives: the wrapper, or the element for a loop.
     const after = this.trees.get(file)!;
-    const wrapper = findByStart(after, start);
+    const wrapper = findByStart(after, this.settled(start));
     const selected = onElement ? wrapper?.children[0] : wrapper;
     if (selected) {
       reply.remapped = [
@@ -751,16 +754,7 @@ export class Project {
       (tree.isClient ? "'use client';\n\n" : '') +
       (importLines.length > 0 ? `${importLines.join('\n')}\n\n` : '') +
       `export function ${name}() {\n  return (\n    ${plan.jsx}\n  );\n}\n`;
-    try {
-      const prettier = await import('prettier');
-      const config = (await prettier.resolveConfig(full)) ?? {};
-      source = await prettier.format(source, { ...config, filepath: full });
-    } catch {
-      return this.rejected(
-        id,
-        reject('would-not-parse', `${name} could not be written as a component`),
-      );
-    }
+    source = await formatNew(this.root, target, source, tree.code);
     if (parseSource(target, source).syntaxError) {
       return this.rejected(
         id,
@@ -968,13 +962,7 @@ export class Project {
       const relative = path.posix.relative(path.posix.dirname(file), `${base}lib/utils`);
       source = source.replaceAll("from '@/lib/utils'", `from '${relative}'`);
     }
-    try {
-      const prettier = await import('prettier');
-      const config = (await prettier.resolveConfig(full)) ?? {};
-      source = await prettier.format(source, { ...config, filepath: full });
-    } catch {
-      // Unformatted is still correct code.
-    }
+    source = await formatNew(this.root, file, source, this.sample());
     if (parseSource(file, source).syntaxError) {
       return reject('would-not-parse', `The library's ${entry.name} could not be prepared`);
     }
@@ -1026,13 +1014,7 @@ export class Project {
     const full = resolveWritable(this.root, file);
     if (typeof full !== 'string') return full;
     let source = utilsSource();
-    try {
-      const prettier = await import('prettier');
-      const config = (await prettier.resolveConfig(full)) ?? {};
-      source = await prettier.format(source, { ...config, filepath: full });
-    } catch {
-      // Unformatted is still correct code.
-    }
+    source = await formatNew(this.root, file, source, this.sample());
     try {
       await mkdir(path.dirname(full), { recursive: true });
       await writeFile(full, source, { flag: 'wx' });
@@ -1057,8 +1039,9 @@ export class Project {
     if (typeof full !== 'string') return full;
     try {
       await mkdir(path.dirname(full), { recursive: true });
-      await writeFile(full, SCROLL_EFFECT_SOURCE, { flag: 'wx' });
-      this.ownWrites.set(file, hashContent(SCROLL_EFFECT_SOURCE));
+      const source = await formatNew(this.root, file, SCROLL_EFFECT_SOURCE, this.sample());
+      await writeFile(full, source, { flag: 'wx' });
+      this.ownWrites.set(file, hashContent(source));
     } catch (error) {
       // Already there (written by hand, or by another session): use it as it is.
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
@@ -1082,7 +1065,7 @@ export class Project {
   private async replay(id: string, from: HistoryEntry[], to: HistoryEntry[], empty: string) {
     const entry = from.at(-1);
     if (!entry) return this.rejected(id, reject('unsupported', empty));
-    const reply = await this.write(id, entry.file, entry.hashBefore, entry.splices, []);
+    const reply = await this.write(id, entry.file, entry.hashBefore, entry.splices, [], true);
     if (reply.type === 'rejected') {
       return reply.reason === 'stale-target'
         ? { ...reply, message: 'This file changed outside OpenStudio' }
@@ -1094,6 +1077,15 @@ export class Project {
   }
 
   private lastInverse: Splice[] | undefined;
+  /** Where an element of the last edit, as it was before formatting, starts on disk. */
+  private settled: (start: number) => number = (start) => start;
+
+  /** Code of the project's own, to copy its style from when it has no Prettier config. */
+  private sample(): string {
+    const layout = this.rootLayout();
+    const tree = (layout && this.trees.get(layout)) || [...this.trees.values()][0];
+    return tree?.code ?? '';
+  }
 
   private async write(
     id: string,
@@ -1101,8 +1093,27 @@ export class Project {
     expectedHash: string,
     splices: Splice[],
     refs: { ref: NodeRef; start: number }[],
+    /** Undo and redo put back exact text, so it is not formatted. */
+    exact = false,
   ): Promise<Reply> {
-    const done = await commitSplices(this.root, file, expectedHash, splices);
+    this.settled = (start) => start;
+    const before = this.trees.get(file);
+    let written = splices;
+    if (!exact && before?.contentHash === expectedHash && splices.length > 0) {
+      const edited = applySplices(before.code, splices).code;
+      const styled = await keepClean(this.root, file, before.code, edited, this.sample());
+      if (styled !== edited) {
+        // Formatting moves elements but never adds, drops or reorders them: the nth stays nth.
+        const from = [...allNodes(parseSource(file, edited))];
+        const to = [...allNodes(parseSource(file, styled))];
+        if (from.length === to.length && from.every((n, i) => n.name === to[i]!.name)) {
+          written = diffSplice(before.code, styled);
+          const starts = new Map(from.map((n, i) => [n.range.start, to[i]!.range.start]));
+          this.settled = (start) => starts.get(start) ?? start;
+        }
+      }
+    }
+    const done = await commitSplices(this.root, file, expectedHash, written);
     if (isRejection(done)) return this.rejected(id, done);
     this.lastInverse = done.inverse;
     this.ownWrites.set(file, done.contentHash);
@@ -1111,7 +1122,7 @@ export class Project {
 
     // Offsets moved, so the DOM IDs of touched nodes changed. Tell the UI what became what.
     const remapped = refs.flatMap(({ ref: from, start }) => {
-      const node = findByStart(tree, mapOffset(start, splices));
+      const node = findByStart(tree, this.settled(mapOffset(start, splices)));
       if (!node) return [];
       const to: NodeRef = {
         fileId: tree.fileId,
@@ -1240,7 +1251,7 @@ export class Project {
       .at(-1)!
       .replace(/(^|-)([a-z0-9])/g, (_, dash, ch) => (dash ? ' ' : '') + ch.toUpperCase());
     const name = title.replace(/[^A-Za-z0-9]/g, '').replace(/^(\d)/, '_$1');
-    const page = [
+    const newPage = [
       `export default function ${name}Page() {`,
       '  return (',
       '    <main className="flex min-h-screen flex-col items-center justify-center gap-4 p-6">',
@@ -1250,12 +1261,13 @@ export class Project {
       '}',
       '',
     ].join('\n');
+    const page = await formatNew(this.root, pageFile, newPage, this.sample());
     await mkdir(path.dirname(full), { recursive: true });
     await writeFile(full, page, { flag: 'wx' });
     this.ownWrites.set(pageFile, hashContent(page));
     if (layout) {
       const layoutFile = `${dir}/layout.tsx`;
-      const layoutCode = [
+      const newLayout = [
         "import type { ReactNode } from 'react';",
         '',
         `export default function ${name}Layout({ children }: { children: ReactNode }) {`,
@@ -1263,6 +1275,7 @@ export class Project {
         '}',
         '',
       ].join('\n');
+      const layoutCode = await formatNew(this.root, layoutFile, newLayout, this.sample());
       await writeFile(path.join(this.root, layoutFile), layoutCode, { flag: 'wx' });
       this.ownWrites.set(layoutFile, hashContent(layoutCode));
       await this.load(layoutFile);
@@ -1325,13 +1338,20 @@ export class Project {
     }
     let written: string;
     if (code === undefined) {
-      written = newPresetsFile(printed);
+      written = await formatNew(this.root, PRESETS_FILE, newPresetsFile(printed), this.sample());
       await mkdir(path.dirname(full), { recursive: true });
       await writeFile(full, written, { flag: 'wx' });
     } else {
       const splice = addPresetSplice(code, readPresets(code), preset, printed);
       if (isRejection(splice)) return this.rejected(id, splice);
-      const committed = await commitSplices(this.root, PRESETS_FILE, hashContent(code), [splice]);
+      const edited = applySplices(code, [splice]).code;
+      const styled = await keepClean(this.root, PRESETS_FILE, code, edited, this.sample());
+      const committed = await commitSplices(
+        this.root,
+        PRESETS_FILE,
+        hashContent(code),
+        diffSplice(code, styled),
+      );
       if (isRejection(committed)) return this.rejected(id, committed);
       written = committed.code;
     }

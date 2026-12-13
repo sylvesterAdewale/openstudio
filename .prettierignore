@@ -8,3 +8,5 @@ docs
 next-env.d.ts
 corpus
 .tmp-check
+# Edited by hand and in the studio while trying things out; not held to our code style.
+examples

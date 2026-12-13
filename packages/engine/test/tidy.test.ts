@@ -251,7 +251,7 @@ describe('animation edits', () => {
       path.join(root, 'components/openstudio/ScrollEffect.tsx'),
       'utf8',
     );
-    expect(shared).toContain("'use client';");
+    expect(shared).toMatch(/^['"]use client['"];/m);
     expect(await prettierAccepts()).toBe(true);
     const code = await disk();
     expect(code).toContain('import { ScrollEffect } from "../components/openstudio/ScrollEffect";');
